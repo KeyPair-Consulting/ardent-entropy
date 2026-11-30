@@ -21,6 +21,7 @@
 //#include "openssl/core_dispatch.h"
 #include "openssl/types.h"
 #include "openssl/self_test.h"
+#include "ardent/ardent.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,7 @@ extern "C" {
 
 typedef struct self_test_post_params_st {
     OSSL_LIB_CTX *libctx;
+    ARDENT_LOGGING_CTX *logging;  /* Borrowed from the owning provider. */
 
     /* Module integrity check parameters */
     const char       *module_filename;    /* Module file to perform MAC on */

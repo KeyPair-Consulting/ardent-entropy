@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "openssl/err.h"
+#include "openssl/proverr.h"
 #include "openssl/core_names.h"
 #include "openssl/core_dispatch.h"    /* OSSL Functions */
 
@@ -119,24 +120,25 @@ int sha3_get_params(OSSL_PARAM params[])
 
     p = OSSL_PARAM_locate(params, OSSL_DIGEST_PARAM_BLOCK_SIZE);
     if (p != NULL && !OSSL_PARAM_set_size_t(p, JENT_SHA3_256_SIZE_BLOCK)) {
-        ardent_log(LOG_LVL_ERR, "SHA3", "Failed to set parameter 'blocksize'");
+        // Metadata callbacks have no provider context; use the core error queue.
+        ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, "SHA3 blocksize");
         return 0;
     }
     p = OSSL_PARAM_locate(params, OSSL_DIGEST_PARAM_SIZE);
     if (p != NULL && !OSSL_PARAM_set_size_t(p, JENT_SHA3_256_SIZE_DIGEST)) {
-        ardent_log(LOG_LVL_ERR, "SHA3", "Failed to set parameter 'size'");
+        ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, "SHA3 size");
         return 0;
     }
     p = OSSL_PARAM_locate(params, OSSL_DIGEST_PARAM_XOF);
     if (p != NULL
         && !OSSL_PARAM_set_int(p, 0)) {
-        ardent_log(LOG_LVL_ERR, "SHA3", "Failed to set parameter 'xof'");
+        ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, "SHA3 xof");
         return 0;
     }
     p = OSSL_PARAM_locate(params, OSSL_DIGEST_PARAM_ALGID_ABSENT);
     if (p != NULL
         && !OSSL_PARAM_set_int(p, 0)) {
-        ardent_log(LOG_LVL_ERR, "SHA3", "Failed to set parameter 'algid-absent'");
+        ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, "SHA3 algid-absent");
         return 0;
     }
     return 1;

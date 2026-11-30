@@ -18,6 +18,7 @@
 #include "ardent/ardent_names.h"
 #include "ardent/ardent_seed_stub.h"
 #include "seed_sources.h"
+#include "../ardent_internal.h"
 
 /*  External libraries can be disabled by compilation flags */
 #ifdef ARDENT_DISABLE_EXTERNAL
@@ -49,7 +50,7 @@ const STUB_FUNCTIONS stub_extern = {
 static const char *base_name = "EXTERNAL";
 
 typedef struct {
-    COMMON_STUB_INFO  // See seed_context.h
+    COMMON_STUB_INFO  // See seed_sources.h
 
     // Source-specific parameters
     const char     *validated;
@@ -79,6 +80,9 @@ void stub_extern_free(void *stub_ctx)
         TRACE_START;
     }
 
+    if (!ctx)
+        return;
+
     if (ctx->ext_stub && ctx->ext_stub->free_fn)
         ctx->ext_stub->free_fn(ctx->ext_ctx);
 
@@ -86,13 +90,14 @@ void stub_extern_free(void *stub_ctx)
         printf("DLCLOSE error: %s\n", dlerror());
     }
 
+    ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'external' shutdown successful");
     ardent_cleanse(ctx, sizeof(EXTERNAL_CTX));
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'external' shutdown successful");
 }
 
 EXPORT_VISIBILITY_HIDDEN
 void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
 {
+    ARDENT_LOGGING_CTX *logging = prov_ctx ? ardent_provider_get_logging(prov_ctx) : NULL;
     EXTERNAL_CTX *ctx;
     ARDENT_RESULT rv = ARDENT_R_SUCCESS;
     size_t full_entropy_sz;
@@ -115,15 +120,16 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Allocate for source context
     ctx = ardent_zalloc(sizeof(EXTERNAL_CTX));
     if (ctx == NULL) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' failed startup (malloc)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (malloc)");
         if (errnum) *errnum = ARDENT_R_MALLOC_FAIL;
         return NULL;
     }
+    ctx->logging = logging;
     ctx->idx = idx;
 
     // Pull runtime configuration from params
     if ((rv = load_params(prov_ctx, ctx)) != ARDENT_R_SUCCESS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' failed startup (load params)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (load params)");
         if (errnum) *errnum = rv;
         goto err;        
     }
@@ -131,13 +137,13 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Set entropy factors
     if (ctx->block_size == 0 || ctx->block_count == 0 ||
         ctx->block_size > SIZE_MAX / ctx->block_count) { 
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' failed startup (block size overflow)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (block size overflow)");
         if (errnum) *errnum = ARDENT_R_INVALID_ARG;
         goto err;
     }
     full_entropy_sz = (size_t)ctx->block_size * (size_t)ctx->block_count;
     if (full_entropy_sz < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' failed startup (block size check)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (block size check)");
         if (errnum) *errnum = ARDENT_R_INVALID_ARG;
         goto err;        
     }
@@ -149,13 +155,13 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // ctx->filepath and ctx->symbol are guaranteed to have values, from load_params
     ctx->hnd = dlopen(ctx->filepath, RTLD_LAZY | RTLD_LOCAL);
     if (!ctx->hnd) {
-        LOG_FORMATTED_ERROR(MODULE_NAME, "DLOPEN error: %s", dlerror());
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME, "DLOPEN error: %s", dlerror());
         if (errnum) *errnum = ARDENT_R_EXTERN_LOAD_FAILURE;
         goto err;
     }
     ctx->ext_stub = (STUB_FUNCTIONS*) dlsym(ctx->hnd, ctx->symbol);
     if (!ctx->ext_stub) {
-        LOG_FORMATTED_ERROR(MODULE_NAME, "DLSYM error: %s", dlerror());
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME, "DLSYM error: %s", dlerror());
         if (errnum) *errnum = ARDENT_R_EXTERN_LOAD_FAILURE;
         goto err;
     }
@@ -164,7 +170,7 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
         !ctx->ext_stub->free_fn || 
         !ctx->ext_stub->get_name_fn ||
         !ctx->ext_stub->get_state_fn) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' failed startup (missing required functions)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (missing required functions)");
         if (errnum) *errnum = ARDENT_R_EXTERN_LOAD_FAILURE;
         goto err;
     }
@@ -172,7 +178,7 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Call new on the stub
     ctx->ext_ctx = ctx->ext_stub->new_fn(prov_ctx, idx, errnum);
     if (!ctx->ext_ctx) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' failed startup (new_fn)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (new_fn)");
         // errnum set
         goto err;
     }
@@ -183,19 +189,18 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
                 base_name,
                 ctx->ext_stub->get_name_fn(ctx->ext_ctx));
     if (len < 0) {
-        LOG_FORMATTED_ERROR(MODULE_NAME, "Unable to format source name for ID#%d", ctx->idx);
-        ardent_cleanse(ctx, sizeof(EXTERNAL_CTX));
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME, "Unable to format source name for ID#%d", ctx->idx);
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
         goto err;
     }
     if ((size_t)len >= sizeof(ctx->name)) {
-        LOG_FORMATTED_ERROR(MODULE_NAME,
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME,
                             "Seed source name at ID#%d truncated",
                             ctx->idx);
     }
 
     // Start initialized
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'external' startup successful");
+    ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'external' startup successful");
     ctx->state = ARDENT_RAND_STATE_READY;
 
     // Set initial state for profiling
@@ -231,13 +236,13 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
         const char* debug;
         debug = getenv(ENV_OPTEST_SEED_EXTERN_GATHER);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' gather failed (optest)");
+            LOG_SIMPLE_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, "Seed source 'external' gather failed (optest)");
             return ARDENT_R_FIPS_OPTEST;
         }
         debug = getenv(ENV_OPTEST_SEED_EXTERN_FATAL);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' gather failed (optest-fatal)");
-            ctx->state = ARDENT_RAND_STATE_ERROR;
+            LOG_SIMPLE_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, "Seed source 'external' gather failed (optest-fatal)");
+            if (ctx) ctx->state = ARDENT_RAND_STATE_ERROR;
             return ARDENT_R_SEED_FATAL_ERROR;
         }
     }
@@ -248,11 +253,11 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Validate context
     if (!ctx || !out || !out_len) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NULL_ARG);
+        LOG_ARDENT_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, ARDENT_R_NULL_ARG);
         return ARDENT_R_NULL_ARG;
     }
     if (nbits < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_INVALID_ARG);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
         return ARDENT_R_INVALID_ARG;
     }
 
@@ -266,13 +271,13 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Check for adequate size
     if (*out_len < gather_bytes) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
         return ARDENT_R_SEED_BUFFER_TOO_SMALL;
     }
 
     // Check state
     if (ctx->state != ARDENT_RAND_STATE_READY) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_NOT_READY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_NOT_READY);
         return ARDENT_R_SEED_NOT_READY;
     }
 
@@ -286,8 +291,8 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
             (uint32_t)*out_len);
     }
     if (rv) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'external' gather failed");
-        LOG_ARDENT_ERROR(MODULE_NAME, rv);
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Seed source 'external' gather failed");
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
         goto err;
     }
 
@@ -298,7 +303,7 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
 err:
     // If no error already set, assume a general error
     if (!rv) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_ERROR_RETRIEVING_ENTROPY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_ERROR_RETRIEVING_ENTROPY);
         rv = ARDENT_R_ERROR_RETRIEVING_ENTROPY;
     }
 
@@ -328,7 +333,6 @@ const char* stub_extern_get_name(void* stub_ctx)
 {
     EXTERNAL_CTX *ctx = (EXTERNAL_CTX *)stub_ctx;
     if (!ctx) {
-        ardent_log(LOG_LVL_WARN, MODULE_NAME, "get_name(extern) called with NULL context (should not happen)");
         return NULL;
     }   
     return ctx->name;
@@ -391,37 +395,37 @@ static uint32_t load_params(void* prov_ctx, EXTERNAL_CTX *ctx)
     *p = OSSL_PARAM_construct_end();
 
     if (!ardent_get_core_params(prov_ctx, params)) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
         return ARDENT_R_CONFIG_LOOKUP_FAILURE;
     }
 
     // Check required 
     if (!ctx->filepath || !ctx->symbol) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
         return ARDENT_R_CONFIG_PARAMETER_MISSING;
     }
 
     // Block Size
     if (bsize_str) {
         if (!parse_uint32(bsize_str, &ctx->block_size) || ctx->block_size == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
     else {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
         return ARDENT_R_CONFIG_PARAMETER_MISSING;
     }
 
     // Block Count
     if (bcount_str) {
         if (!parse_uint32(bcount_str, &ctx->block_count) || ctx->block_count == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
     else {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
         return ARDENT_R_CONFIG_PARAMETER_MISSING;
     }
 

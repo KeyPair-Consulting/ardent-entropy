@@ -6,14 +6,25 @@ Task IDs are stable references; priority sections may be reorganized without cha
 
 ### SEED-LOG-CONTEXT — Turn seeding and logging into context objects, not singletons
 
-There are several "static" state variables, which make the seeding (and logging) subsystem act as a module-level singleton.  All such settings should be moved into a context variable.
-
-This is a legacy from the KPMP architecture.  
+Seeding and logging now use provider-owned contexts rather than the legacy KPMP
+module-level singleton configuration. The provider owns `ARDENT_LOGGING_CTX`;
+internal seeding and DRBG constructors borrow it, and built-in entropy stubs
+cache it through the provider getter without changing the external entropy ABI.
+Logging configuration is immutable and core-config-file-only, with private
+construction-time sink registration and an instance-based external logger ABI.
 
 Status:
 
-- **Status:** Pending; architectural change.
-- **Next:** Map singleton state, ownership, and lifecycle first; propose a migration plan before changing code.
+- **Status:** Context refactor implemented; pending user inspection and approval.
+	No build, test, or diagnostic scan was performed for this documentation update.
+- **Next:** Inspect the implementation and resolution notes in
+	[doc/Static_Report_for_Logging.md](doc/Static_Report_for_Logging.md).
+	The parent migrated SHA2/SHA3 `get_params` to `ERR_raise_data()` on the
+	OpenSSL error queue, with no legacy logger calls: implemented by source
+	inspection, runtime unvalidated; no separate source authorization is needed.
+	Retain the
+	dummy sink and sink-pointer preaccess ASLR workaround; no removal or testing
+	of that workaround was performed.
 
 ### SEED-ASYNC-GATHER — Implement async gather in all `async_seed.c` paths
 

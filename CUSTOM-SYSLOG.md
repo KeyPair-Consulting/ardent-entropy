@@ -1,69 +1,129 @@
 # APPLICATION LOG FILE
 
-## Logging to a ARDent-specific syslog file
+## Provider-owned logging and configuration
 
-All logging messages from ARDent use the "ARDent-" or "SEED-" prefix.  This can be used to filter the log messages for output to an alternative file rather than the default/global /var/log/syslog.
+The provider owns one `ARDENT_LOGGING_CTX` per provider instance. The logger is
+constructed after the provider loads its OpenSSL core functions, before
+BIO/library-context setup and self-tests. It is freed only after dependent
+subsystems stop and the provider teardown message is emitted.
 
-## Configure rsyslog to route Logs
+All logging settings come from the OpenSSL provider configuration file. They
+are loaded during logger construction and remain immutable for that logger's
+lifetime. See [resources/ardentmodule.cnf](resources/ardentmodule.cnf).
 
-You’ll need to create or modify an rsyslog configuration file to define routing rules based on the messager content:
+| Sink | Activation key | Level key | Additional required keys |
+| --- | --- | --- | --- |
+| Syslog | `logging.syslog.activate` | `logging.syslog.level` | None |
+| Standard error | `logging.stderr.activate` | `logging.stderr.level` | None |
+| External logger | `logging.extlog.activate` | `logging.extlog.level` | `logging.extlog.filepath`, `logging.extlog.functions` |
 
-1) Open or Create Configuration File:
+Omitting an activation key defaults to off. Its value is enabled only when the
+configuration string is exactly `1`; `0`, an empty or omitted value, and every
+other string leave that sink inactive.
 
-    You can add custom rules in a new configuration file under /etc/rsyslog.d/.  To create a new file, use:
+Omitting a level defaults to `ERROR`. Levels range from `FATAL` through `DEBUG`;
+the aliases `EMERG`, `EMERGENCY`, `CRIT`, `CRITICAL`, `ERR`, and `WARN` are
+accepted. An unrecognized level resolves to `FATAL`. The external wrapper uses
+the more restrictive of its configured level and the external instance's
+reported level.
 
-    ```text
-    sudo nano /etc/rsyslog.d/10-ardent.conf
-    ```
+Every requested sink is attempted before the constructor makes the final startup
+decision. If at least one sink is requested and none starts, construction fails.
+No requested sinks is a valid, silent logger. A requested sink may fail while
+other requested sinks continue successfully. Sink registration is private to
+logger construction, not a runtime service.
 
-    The numeric value that the start of the filename is used to order the processing of each configuration file (lowest first).  The number you select should be low enough to guarantee these messages are not already logged before this configuraiton file is processed.
+## External logger instance ABI
 
-2) Add Routing Rules:
+`SINK_FUNCTIONS` uses `new_fn`/`free_fn` instead of `init_fn`/`fini_fn`.
+External logger shared objects built against the old ABI must be updated and
+rebuilt.
 
-    In the configuration file, add rules to route the specific application’s logs to the desired file:
+- `new_fn(prov_ctx)` returns an owned instance or `NULL` on failure.
+- `free_fn(sink_ctx)` releases that instance.
+- `name_fn(sink_ctx)` and `level_fn(sink_ctx)` report instance metadata.
+- `write_fn(sink_ctx, level, module, fmt, args)` and
+  `write_data_fn(sink_ctx, level, module, label, bytes, bytes_len)` receive the
+  instance owned by the wrapper.
 
-    ```text
-    # Route log messages containing known prefixes to our custom log file
-    if ($msg contains "ARDent-" or $msg contains "SEED-") then {
-        action(type="omfile" file="/var/log/ardent.log")
-        stop
-    }
-    ```
+The wrapper validates the complete table, owns the loaded library and external
+instance, and frees the instance before unloading the library. Writes and
+sink descriptions use the logger mutex. Each text sink receives a fresh
+`va_list`. Callbacks must not recursively write through the same logger. The
+updated example is
+[example/external_logging/external_logging.c](example/external_logging/external_logging.c).
+The external entropy `STUB_FUNCTIONS` ABI is unchanged.
 
-    With this filter, new syslog entries from any application or daemon that contain either of the keys 'ARDent-' or 'SEED-' are written to `/var/log/ardent.log`.  This includes the OpenSSL command line tool set, standard applications that link to OpenSSL via libcrypto, and custom applications such as ardent_rand and ardent_utility.
+## Logging to an ARDent-specific syslog file
 
-3) Save and Exit:
-
-    Save the file and exit the editor.
-
-## Set File Permissions
-
-Ensure that rsyslog has the necessary permissions to write to the specified log file:
+The syslog sink is enabled by the provider configuration:
 
 ```text
+[logging_sect]
+syslog = syslog_sect
+
+[syslog_sect]
+activate=1
+level=INFO
+```
+
+Only the exact string `activate=1` enables the sink. Then configure rsyslog
+routing to collect the emitted messages. Provider and seed messages begin with
+module prefixes such as `ARDENT-PROV`, `ARDENT-SEED`, and `SEED-*`. These
+prefixes can route ARDent messages into an alternative file instead of the
+default/global syslog file. Other module labels require additional rsyslog
+rules.
+
+## Configure rsyslog
+
+Create a low-numbered rsyslog rule file so it is processed before a default rule
+has already discarded or routed the message:
+
+```bash
+sudoedit /etc/rsyslog.d/10-ardent.conf
+```
+
+Add a routing rule for the known ARDent prefixes:
+
+```text
+# Route ARDent provider and seed-source messages to their own file.
+if ($msg contains "ARDENT-" or $msg contains "SEED-") then {
+    action(type="omfile" file="/var/log/ardent.log")
+    stop
+}
+```
+
+The rule should match actual module prefixes in the emitted `syslog()` message.
+Keep routing rules aligned with the module names used by the provider.
+
+## Set file permissions
+
+Create the destination and assign ownership expected by the local rsyslog
+installation. On Debian/Ubuntu systems, rsyslog commonly uses the `syslog` user
+and `adm` group:
+
+```bash
 sudo touch /var/log/ardent.log
 sudo chown syslog:adm /var/log/ardent.log
 sudo chmod 640 /var/log/ardent.log
 ```
 
-## Reload Rsyslog Configuration
+For another distribution or rsyslog account, use the account and group shown by
+its service configuration rather than assuming these names.
 
-After making changes, reload rsyslog to apply the new configuration:
+## Reload rsyslog
 
-```text
+Validate the rsyslog configuration before restarting, if that validation tool is
+available:
+
+```bash
+sudo rsyslogd -N1
 sudo systemctl restart rsyslog
 ```
 
-## Verify Configuration
+Check service status and the custom log:
 
-Check the status of rsyslog to ensure it is running without errors:
-
-```text
+```bash
 sudo systemctl status rsyslog
-```
-
-You can also check if the logs are being correctly written to the specified file:
-
-```text
-tail -f /var/log/ardent.log
+sudo tail -f /var/log/ardent.log
 ```

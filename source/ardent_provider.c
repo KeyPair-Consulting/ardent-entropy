@@ -72,8 +72,16 @@ typedef struct ardent_provider_ctx_st {
     OSSL_LIB_CTX           *libctx;         /* For all provider modules */
     BIO_METHOD             *corebiometh; 
     SELF_TEST_PARAMS       *st;
+    ARDENT_LOGGING_CTX      *logging;
     ARDENT_SEEDING_CTX       *seeding;
 } ARDENT_PROVIDER_CTX;
+
+EXPORT_VISIBILITY_HIDDEN
+ARDENT_LOGGING_CTX *ardent_provider_get_logging(void *prov_ctx)
+{
+    ARDENT_PROVIDER_CTX *ctx = (ARDENT_PROVIDER_CTX *)prov_ctx;
+    return ctx ? ctx->logging : NULL;
+}
 
 EXPORT_VISIBILITY_HIDDEN
 ARDENT_SEEDING_CTX *ardent_provider_get_seeding(void *prov_ctx)
@@ -101,22 +109,6 @@ static OSSL_FUNC_self_test_cb_fn             *c_stcbfn = NULL;
 
 /* ************************************************************************************************
  * ************************************************************************************************
- * FIPS INDICATOR LOGGING
- * ************************************************************************************************
- * ***********************************************************************************************/
-
-/* A callback that is triggered if fips unapproved mode is detected */
-static int fips_indicator_cb(const char *type, const char *desc, const OSSL_PARAM params[])
-{
-#ifdef FIPS_OPTEST
-    printf("CALLBACK: %s : %s\n", type, desc);
-#endif
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "FIPS-IND: %s : %s", type, desc);
-    return 1;  // 1 to allow, 0 to force an error
-}
-
-/* ************************************************************************************************
- * ************************************************************************************************
  * PROVIDER PARAMETERS -- LOAD-FROM-CORE and APP-FACING
  * ************************************************************************************************
  * ***********************************************************************************************/
@@ -140,13 +132,12 @@ int ardent_get_core_param_bool(void *ctx, const char *name, int defval)
 
 static int ardent_get_params_from_core(ARDENT_PROVIDER_CTX *ctx)
 {
-    const char *str_indicator = NULL;
     /*
     * Parameters to retrieve from the core provider - required for self testing.
     * NOTE: inside core_get_params() these will be loaded from config items
     * stored inside prov->parameters (except for OSSL_PROV_PARAM_CORE_MODULE_FILENAME).
     */
-    OSSL_PARAM core_params[4], *p = core_params;
+    OSSL_PARAM core_params[3], *p = core_params;
     *p++ = OSSL_PARAM_construct_utf8_ptr(
             OSSL_PROV_PARAM_CORE_MODULE_FILENAME,
             (char **)&ctx->st->module_filename,
@@ -155,21 +146,12 @@ static int ardent_get_params_from_core(ARDENT_PROVIDER_CTX *ctx)
             ARDENT_PROV_PARAM_MODULE_MAC,
             (char **)&ctx->st->module_mac_data,
             sizeof(ctx->st->module_mac_data));
-    *p++ = OSSL_PARAM_construct_utf8_ptr(
-            ARDENT_PROV_PARAM_LOG_FIPS_INDICATORS,
-            (char **)&str_indicator,
-            sizeof(str_indicator));            
     *p = OSSL_PARAM_construct_end();
 
     if (!c_get_params(ctx->handle, core_params)) {
         ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_GET_PARAMETER);
         return 0;
     }
-
-    // Check for flag to log FIPS indicators
-//    if (str_indicator && !strncmp(str_indicator, "1", 1)) {
-//        OSSL_INDICATOR_set_callback((OSSL_LIB_CTX *)c_get_libctx(ctx->handle), fips_indicator_cb);
-//    }
 
     return 1;
 }
@@ -391,8 +373,9 @@ static void ardent_ctx_free(ARDENT_PROVIDER_CTX *ctx)
         ardent_cleanse(ctx->st, sizeof(SELF_TEST_PARAMS));
     if (ctx->libctx)
         OSSL_LIB_CTX_free(ctx->libctx);
+    ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "Provider teardown complete");
+    ardent_logging_free(ctx->logging);
     ardent_cleanse(ctx, sizeof(ARDENT_PROVIDER_CTX));
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Provider teardown complete");
 }
 
 static void ardent_teardown(void *provctx)
@@ -404,7 +387,7 @@ static void ardent_teardown(void *provctx)
 
     ardent_seeding_free(ctx->seeding);
 	ardent_debug_fini();  // Trace teardown stays after seeding; core cleanup happens here
-	ardent_logging_fini(); // Must be last so all messages are flushed
+    // Context cleanup releases logging last, after the final provider message.
     ardent_ctx_free((ARDENT_PROVIDER_CTX*)provctx);
 }
 
@@ -427,7 +410,6 @@ int OSSL_provider_init(const OSSL_CORE_HANDLE *handle,
                        void **provctx)
 {
     const OSSL_DISPATCH *orig_in = in;
-    ARDENT_RESULT rv = ARDENT_R_SUCCESS;
 
     ARDENT_PROVIDER_CTX *newctx = NULL;
     BIO_METHOD *corebiometh;
@@ -475,45 +457,39 @@ int OSSL_provider_init(const OSSL_CORE_HANDLE *handle,
         }
     }
 
-    // Output a log message about startup, if the config calls for logging (peek at config)
-    if (OSSL_PROVIDER_conf_get_bool((void*)handle, ARDENT_PROV_PARAM_LOG_SYSLOG_ACTIVATE, 0)) {
-        syslog(LOG_LVL_INFO, MODULE_NAME": Provider startup initialized\n");
+    // Create the provider shell and logger immediately after loading core functions.
+    if (!c_get_params) {
+        ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_GET_PARAMETER);
+        goto ret;
     }
-    if (OSSL_PROVIDER_conf_get_bool((void*)handle, ARDENT_PROV_PARAM_LOG_STDERR_ACTIVATE, 0)) {
-        fprintf(stderr, "%s", MODULE_NAME": Provider startup initialized\n");
+    newctx = ardent_ctx_new(NULL, handle, NULL);
+    if (!newctx) {
+        ERR_raise(ERR_LIB_PROV, ERR_R_MALLOC_FAILURE);
+        goto ret;
     }
+    newctx->logging = ardent_logging_new(newctx);
+    if (!newctx->logging)
+        goto err;  // Constructor has already raised the error.
+    newctx->st->logging = newctx->logging;
+    ardent_log(newctx->logging, LOG_LVL_INFO, MODULE_NAME, "Provider startup initialized");
 
     // if libctx not yet existing, create a new one
     if ((corebiometh = ardent_bio_prov_init_bio_method()) == NULL) {
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "Error creating new BIO handle\n");
-    	goto ret;
-    }
-
-    if ((libctx = OSSL_LIB_CTX_new_child(handle, orig_in)) == NULL) { 
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "Error creating new library context\n");
-        BIO_meth_free(corebiometh);
-    	goto ret;
-    }
-
-    if ((newctx = ardent_ctx_new(libctx, handle, corebiometh)) == NULL ) { 
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "Error creating new provider context\n");
-        BIO_meth_free(corebiometh);
-        OSSL_LIB_CTX_free(libctx);
-    	goto ret;
+        ardent_log(newctx->logging, LOG_LVL_ERR, MODULE_NAME, "Error creating new BIO handle\n");
+        goto err;
     }
     newctx->corebiometh = corebiometh;
+
+    if ((libctx = OSSL_LIB_CTX_new_child(handle, orig_in)) == NULL) { 
+        ardent_log(newctx->logging, LOG_LVL_ERR, MODULE_NAME, "Error creating new library context\n");
+        goto err;
+    }
     newctx->libctx = libctx;
+    newctx->st->libctx = libctx;
 
     // Load our configuration from the core
     if (!ardent_get_params_from_core(newctx)) {
         // Error already raised
-        goto err;
-    }
-
-    // Initialize Logging subsystem
-    rv = ardent_logging_init(newctx);  // Make into context!
-    if (rv) {
-        ERR_raise(ERR_LIB_ARDENT, rv);
         goto err;
     }
 
@@ -524,9 +500,9 @@ int OSSL_provider_init(const OSSL_CORE_HANDLE *handle,
     }
 
     // Load seeding subsystem
-    newctx->seeding = ardent_seeding_new(newctx);
+    newctx->seeding = ardent_seeding_new(newctx, newctx->logging);
     if (!newctx->seeding) {
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "Error initializing seeding subsystem\n");
+        ardent_log(newctx->logging, LOG_LVL_ERR, MODULE_NAME, "Error initializing seeding subsystem\n");
         ERR_raise(ERR_LIB_ARDENT, ARDENT_R_SEED_INIT_FAIL);
         goto err;
     }
@@ -541,12 +517,12 @@ int OSSL_provider_init(const OSSL_CORE_HANDLE *handle,
     result = 1;
 
 err:
+    ardent_log(newctx ? newctx->logging : NULL, LOG_LVL_INFO, MODULE_NAME,
+               "Provider startup complete (%s)", result ? "PASS" : "FAIL");
     if (!result) {
         ardent_teardown(newctx);
         *provctx = NULL;
     }
-
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Provider startup complete (%s)", result?"PASS":"FAIL");
 
 ret:
     if (ardent_trace_seed_enabled) {

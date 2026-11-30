@@ -37,6 +37,9 @@
 
 #define MODULE_NAME "SAMPLE-JITTER"
 
+/* NULL logging is intentional: this standalone plugin has no exported logger
+ * access or singleton logger; the provider wrapper reports source failures. */
+
 typedef struct {
     char     name[32];
     uint32_t state;
@@ -63,11 +66,11 @@ void stub_example_free(void *ctx)
     }
 
     ardent_cleanse(ctx, sizeof(JITTER_CTX));
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'sample-jitter' shutdown successful");
+    ardent_log(NULL, LOG_LVL_INFO, MODULE_NAME, "Seed source 'sample-jitter' shutdown successful");
 }
 
 EXPORT_VISIBILITY_HIDDEN
-void* stub_example_new(void* prov_ctx, uint8_t idx, ARDENT_RESULT *errnum)
+void* stub_example_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
 {
     JITTER_CTX *ctx;
     size_t full_entropy_sz;
@@ -81,7 +84,7 @@ void* stub_example_new(void* prov_ctx, uint8_t idx, ARDENT_RESULT *errnum)
     {
         const char* debug = getenv(ENV_OPTEST_SEED_JITTER_NEW);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'sample-jitter' failed startup (optest)");
+            LOG_SIMPLE_ERROR(NULL, MODULE_NAME, "Seed source 'sample-jitter' failed startup (optest)");
             if (errnum) *errnum = ARDENT_R_FIPS_OPTEST;
             return NULL;
         }
@@ -91,7 +94,7 @@ void* stub_example_new(void* prov_ctx, uint8_t idx, ARDENT_RESULT *errnum)
     // Allocate for source context
     ctx = ardent_zalloc(sizeof(JITTER_CTX));
     if (ctx == NULL) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'sample-jitter' failed startup (malloc)");
+        LOG_SIMPLE_ERROR(NULL, MODULE_NAME, "Seed source 'sample-jitter' failed startup (malloc)");
         if (errnum) *errnum = ARDENT_R_MALLOC_FAIL;
         return NULL;
     }
@@ -105,7 +108,7 @@ void* stub_example_new(void* prov_ctx, uint8_t idx, ARDENT_RESULT *errnum)
     // Set entropy factors
     full_entropy_sz = ctx->block_size * ctx->block_count;
     if (full_entropy_sz < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'sample-jitter' failed startup (block size check)");
+        LOG_SIMPLE_ERROR(NULL, MODULE_NAME, "Seed source 'sample-jitter' failed startup (block size check)");
         ardent_cleanse(ctx, sizeof(JITTER_CTX));
         if (errnum) *errnum = ARDENT_R_INVALID_ARG;
         return NULL;        
@@ -116,14 +119,14 @@ void* stub_example_new(void* prov_ctx, uint8_t idx, ARDENT_RESULT *errnum)
 
     // Initialize source
     if ((ret = jent_entropy_init_ex(ctx->osr, JENT_ARDENT_FLAGS)) != 0) {
-        LOG_FORMATTED_ERROR(MODULE_NAME, "Seed source 'sample-jitter' failed startup (library); errnum (%d)", ret);
+        LOG_FORMATTED_ERROR(NULL, MODULE_NAME, "Seed source 'sample-jitter' failed startup (library); errnum (%d)", ret);
         ardent_cleanse(ctx, sizeof(JITTER_CTX));
         if (errnum) *errnum = ARDENT_R_SEED_NOT_INSTANTIATED;
         return NULL;
     }
 
     // Start initialized
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'sample-jitter' startup successful");
+    ardent_log(NULL, LOG_LVL_INFO, MODULE_NAME, "Seed source 'sample-jitter' startup successful");
     ctx->state = ARDENT_RAND_STATE_READY;
     return ctx;
 }
@@ -162,7 +165,7 @@ ARDENT_RESULT stub_example_gather(void *stub_ctx, unsigned char *out, size_t *ou
 
     // Validate context
     if (!ctx || !out_len) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NULL_ARG);
+        LOG_ARDENT_ERROR(NULL, MODULE_NAME, ARDENT_R_NULL_ARG);
         return ARDENT_R_NULL_ARG;
     }
 
@@ -185,13 +188,13 @@ ARDENT_RESULT stub_example_gather(void *stub_ctx, unsigned char *out, size_t *ou
 
     // Check for adequate size
     if (*out_len < gather_sz) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
+        LOG_ARDENT_ERROR(NULL, MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
         return ARDENT_R_SEED_BUFFER_TOO_SMALL;
     }
 
     // Check state
     if (ctx->state != ARDENT_RAND_STATE_READY) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_NOT_READY);
+        LOG_ARDENT_ERROR(NULL, MODULE_NAME, ARDENT_R_SEED_NOT_READY);
         return ARDENT_R_SEED_NOT_READY;
     }
 
@@ -210,7 +213,7 @@ ARDENT_RESULT stub_example_gather(void *stub_ctx, unsigned char *out, size_t *ou
         * https://github.com/smuellerDD/jitterentropy-library/blob/master/doc/jitterentropy.3#L234
         */
         if (result < -5) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_FATAL_ERROR);
+            LOG_ARDENT_ERROR(NULL, MODULE_NAME, ARDENT_R_SEED_FATAL_ERROR);
             rv = ARDENT_R_SEED_FATAL_ERROR;
             break;
         }
@@ -249,7 +252,7 @@ const char* stub_example_get_name(void* stub_ctx)
 {
     JITTER_CTX *ctx = (JITTER_CTX *)stub_ctx;
     if (!ctx) {
-        ardent_log(LOG_LVL_WARN, MODULE_NAME, "get_name(sample-jitter) called with NULL context (should not happen)");
+        ardent_log(NULL, LOG_LVL_WARN, MODULE_NAME, "get_name(sample-jitter) called with NULL context (should not happen)");
         return NULL;
     }   
     return (const char*) ctx->name;

@@ -15,7 +15,7 @@
  * ***********************************************************************************************/
 /*
  * DEVLOPER'S NOTE:
- * There is a bizarre bug wherein the call to the init_fn of the fi=rst sink causes a SEGFAULT.
+ * There is a bizarre bug wherein the first sink callback access causes a SEGFAULT.
  * This is a "dummy" (do-nothing) sink to address the issue.
  * See DEVELOPER'S NOTE in "ardent_logging/c" for more information.
  */
@@ -37,42 +37,56 @@
  * ************************************************************************************************
  * ***********************************************************************************************/
  
-static ARDENT_RESULT init_log_dummy(void* prov_ctx)
+static void *new_log_dummy(void* prov_ctx)
+{
+	(void)prov_ctx;
+	if (ardent_trace_sink_enabled) {
+		ardent_trace("ARDENT-SINK", __func__);
+	}
+	return ardent_zalloc(1);
+}
+
+static void free_log_dummy(void *sink_ctx)
 {
 	if (ardent_trace_sink_enabled) {
 		ardent_trace("ARDENT-SINK", __func__);
 	}
-	return ARDENT_R_SUCCESS;
+	ardent_free(sink_ctx);
 }
 
-static void fini_log_dummy(void)
+static const char* get_name_dummy(void *sink_ctx)
 {
-	if (ardent_trace_sink_enabled) {
-		ardent_trace("ARDENT-SINK", __func__);
-	}
-	return; // Nothing to do
-}
-
-static const char* get_name_dummy(void)
-{
+	(void)sink_ctx;
 	return "DUMMY";
 }
 
-static LogLevel get_level_dummy(void)
+static LogLevel get_level_dummy(void *sink_ctx)
 {
+	(void)sink_ctx;
 	return LOG_LVL_FATAL;
 }
 
-static void write_log_dummy(LogLevel level, const char* module, const char* fmt, va_list args)
+static void write_log_dummy(void *sink_ctx, LogLevel level, const char* module, const char* fmt, va_list args)
 {
+	(void)sink_ctx;
+	(void)level;
+	(void)module;
+	(void)fmt;
+	(void)args;
 	if (ardent_trace_sink_enabled) {
 		ardent_trace("ARDENT-SINK", __func__);
 	}
 	return;
 }
 
-static void write_log_data_dummy(LogLevel level, const char* module, const char* label, unsigned char *bytes, size_t bytes_len)
+static void write_log_data_dummy(void *sink_ctx, LogLevel level, const char* module, const char* label, unsigned char *bytes, size_t bytes_len)
 {
+	(void)sink_ctx;
+	(void)level;
+	(void)module;
+	(void)label;
+	(void)bytes;
+	(void)bytes_len;
 	if (ardent_trace_sink_enabled) {
 		ardent_trace("ARDENT-SINK", __func__);
 	}
@@ -80,9 +94,9 @@ static void write_log_data_dummy(LogLevel level, const char* module, const char*
 }
 
 EXPORT_VISIBILITY_HIDDEN
-SINK_FUNCTIONS sink_dummy = {
-	.init_fn = &init_log_dummy,
-	.fini_fn = &fini_log_dummy,
+const SINK_FUNCTIONS sink_dummy = {
+	.new_fn = &new_log_dummy,
+	.free_fn = &free_log_dummy,
 	.name_fn = &get_name_dummy,
 	.level_fn = &get_level_dummy,
 	.write_fn = &write_log_dummy,

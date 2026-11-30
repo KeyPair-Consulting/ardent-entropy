@@ -47,6 +47,7 @@ typedef struct {
 
 // Control Context
 struct seed_control_ctx_st {
+    ARDENT_LOGGING_CTX *logging; // Borrowed from the provider
     uint32_t  initialized;
     uint32_t  req_hardware;
     uint32_t  req_all_sources;
@@ -98,7 +99,8 @@ void seed_control_free(SEED_CONTROL_CTX *ctx)
 }
 
 EXPORT_VISIBILITY_HIDDEN
-SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT *errnum)
+SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_LOGGING_CTX *logging,
+                                  ARDENT_RESULT *errnum)
 {
     ARDENT_RESULT rv = ARDENT_R_SUCCESS;
     SEED_CONTROL_CTX *ctx = NULL;
@@ -112,11 +114,12 @@ SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT *errnum)
     ctx = ardent_zalloc(sizeof(SEED_CONTROL_CTX));
     if (!ctx) {
         rv = ARDENT_R_MALLOC_FAIL;
-        LOG_ARDENT_ERROR(MODULE_NAME, rv);
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, rv);
         goto err;
     }
 
     // Pull runtime configuration from params
+    ctx->logging = logging;
     rv = load_params(prov_ctx, ctx);
     if (rv) {
         goto err;
@@ -125,7 +128,7 @@ SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT *errnum)
     // Must have a validated source
     if (!ctx->valid[0].seed_ctx) {
         rv = ARDENT_R_CONFIG_PARAMETER_MISSING;
-        LOG_SIMPLE_ERROR(MODULE_NAME, "No validated source specified; one is required");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "No validated source specified; one is required");
         goto err;
     }
 
@@ -136,7 +139,7 @@ SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT *errnum)
             found |= ctx->valid[i].hardware_source;
         if (!found) {
             rv = ARDENT_R_CONFIG_PARAMETER_MISSING;
-            LOG_SIMPLE_ERROR(MODULE_NAME, "No hardware source specified with 'restrictive entropy counting' enabled; one is required");
+            LOG_SIMPLE_ERROR(logging, MODULE_NAME, "No hardware source specified with 'restrictive entropy counting' enabled; one is required");
             goto err;
         }
     }
@@ -147,7 +150,7 @@ SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT *errnum)
             if (ctx->valid[i].seed_ctx) {
                 ARDENT_RESULT rv = async_seed_start_thread(ctx->valid[i].seed_ctx);
                 if (rv) {
-                    LOG_SIMPLE_ERROR(MODULE_NAME, "Failed to start thread for validated source");
+                    LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Failed to start thread for validated source");
                     goto err;
                 }
             }
@@ -156,7 +159,7 @@ SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT *errnum)
             if (ctx->addl[i].seed_ctx) {
                 ARDENT_RESULT rv = async_seed_start_thread(ctx->addl[i].seed_ctx);
                 if (rv) {
-                    LOG_SIMPLE_ERROR(MODULE_NAME, "Failed to start thread for additional source");
+                    LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Failed to start thread for additional source");
                     goto err;
                 }
             }
@@ -365,7 +368,7 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
             *out = NULL;
             return ARDENT_R_SUCCESS;
         }
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_INSUFFICIENT_ENTROPY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_INSUFFICIENT_ENTROPY);
         rv = ARDENT_R_SEED_INSUFFICIENT_ENTROPY;
         goto err;
     }
@@ -378,7 +381,7 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
             *out = NULL;
             return ARDENT_R_SUCCESS;
         }
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_MALLOC_FAIL);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_MALLOC_FAIL);
         rv = ARDENT_R_MALLOC_FAIL;
         goto err;
     }
@@ -424,7 +427,7 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
     // Check seed source counting method #1 requirements for at least one (1) hardware source
     if (ctx->req_hardware && validated && !hardware) {
         rv = ARDENT_R_SEED_CONTROL_FATAL;
-        LOG_ARDENT_ERROR(MODULE_NAME, rv);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
         goto err;    
     }
 
@@ -435,7 +438,7 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
     // actual number of bits may be very large if using low entropy sources.
     if (accum < (nbits>>3)) {
         rv = ARDENT_R_SEED_CONTROL_FATAL;
-        LOG_ARDENT_ERROR(MODULE_NAME, rv);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
         goto err;
     }
 
@@ -493,9 +496,9 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
     ctx->async_mode = 
         ardent_get_core_param_bool(prov_ctx, ARDENT_PROV_PARAM_SEED_ASYNC_MODE, 0);
     if (ctx->async_mode)
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "ARDENT starting in asynchronous mode (gather from worker threads through ringbuffers)");
+        ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "ARDENT starting in asynchronous mode (gather from worker threads through ringbuffers)");
     else
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "ARDENT starting in synchronous mode (block while gathering entropy)");
+        ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "ARDENT starting in synchronous mode (block while gathering entropy)");
 
     // Initialize each seed source
     for (def = seed_source_defs; def->desc; ++def) {
@@ -521,7 +524,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
         *p = OSSL_PARAM_construct_end();
 
         if (!ardent_get_core_params(prov_ctx, params)) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
             return ARDENT_R_CONFIG_LOOKUP_FAILURE;
         }
 
@@ -531,13 +534,13 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
 
         if (val_value && strncmp(val_value, "0", 1)) {
             if (!strncmp(val_value, "1", 1)) {
-                ardent_log(LOG_LVL_INFO, MODULE_NAME,
+                ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME,
                          "Seed source '%s' marked validated '1', should be identifier",
                          def->desc);
             }
             seed_cnt = &ctx->v_count;
             if (*seed_cnt >= SEED_COUNT_MAX) {
-                LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NO_SLOTS);
+                LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_NO_SLOTS);
                 return ARDENT_R_NO_SLOTS;
             }
             seed = &ctx->valid[*seed_cnt];
@@ -548,7 +551,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
         else {
             seed_cnt = &ctx->a_count;
             if (*seed_cnt >= SEED_COUNT_MAX) {
-                LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NO_SLOTS);
+                LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_NO_SLOTS);
                 return ARDENT_R_NO_SLOTS;
             }
             seed = &ctx->addl[*seed_cnt];
@@ -557,11 +560,11 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
         if (ring_value) {
             ring_sz = strtol(ring_value, NULL, 10);
             if (ring_sz <= 0 || ring_sz > INT32_MAX) {
-                LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_RING_INVALID_SIZE);
+                LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_RING_INVALID_SIZE);
                 return ARDENT_R_RING_INVALID_SIZE;
             }
             if ((ring_sz & (ring_sz - 1)) != 0) {
-                LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_RING_NOT_POWER_OF_TWO);
+                LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_RING_NOT_POWER_OF_TWO);
                 return ARDENT_R_RING_NOT_POWER_OF_TWO;
             }
         }
@@ -570,14 +573,15 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
         }
 
         handle = async_seed_new(prov_ctx,
+                                ctx->logging,
                                 def->stub_fn,
                                 (uint32_t) ring_sz,
                                 (uint8_t) def->idx,
                                 ctx->async_mode,
                                 &rv);
         if (!handle) {
-            LOG_ARDENT_ERROR(MODULE_NAME, rv);
-            LOG_FORMATTED_ERROR(MODULE_NAME, "Failed to initialize seed source '%s'.", def->desc);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
+            LOG_FORMATTED_ERROR(ctx->logging, MODULE_NAME, "Failed to initialize seed source '%s'.", def->desc);
             rv = ARDENT_R_SUCCESS;
             continue;
         }

@@ -135,7 +135,6 @@ EXPORT_VISIBILITY_DEFAULT
 const char* ardent_get_reason_string(ARDENT_RESULT result)
 {
 	if ((result < ARDENT_R_START) || (result > ARDENT_R_END))  {
-		LOG_FORMATTED_ERROR("ARDENT", "Error number out of range (got %3d, expected %3d..%3d).", result, ARDENT_R_START, ARDENT_R_END);
 		return "Error number out of range";
 	}
 	return reasons[result-ARDENT_R_START].string;

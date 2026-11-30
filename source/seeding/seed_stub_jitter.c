@@ -18,6 +18,7 @@
 #include "ardent/ardent_names.h"
 #include "ardent/ardent_seed_stub.h"
 #include "seed_sources.h"
+#include "../ardent_internal.h"
 
 #include "openssl/params.h"
 #include "jitterentropy.h"
@@ -39,7 +40,7 @@
 #define MODULE_NAME "SEED-JITTER"
 
 typedef struct {
-    COMMON_STUB_INFO  // See seed_context.h
+    COMMON_STUB_INFO  // See seed_sources.h
 
     // Source-specific parameters
     unsigned int osr; 
@@ -67,13 +68,15 @@ void stub_jitter_free(void *ctx)
         TRACE_START;
     }
 
+    ardent_log(ctx ? ((JITTER_CTX *)ctx)->logging : NULL, LOG_LVL_INFO, MODULE_NAME,
+               "Seed source 'jitter' shutdown successful");
     ardent_cleanse(ctx, sizeof(JITTER_CTX));
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'jitter' shutdown successful");
 }
  
 EXPORT_VISIBILITY_HIDDEN
 void* stub_jitter_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
 {
+    ARDENT_LOGGING_CTX *logging = prov_ctx ? ardent_provider_get_logging(prov_ctx) : NULL;
     JITTER_CTX *ctx;
     ARDENT_RESULT result;
     size_t full_entropy_sz;
@@ -88,7 +91,7 @@ void* stub_jitter_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     {
         const char* debug = getenv(ENV_OPTEST_SEED_JITTER_NEW);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'jitter' failed startup (optest)");
+            LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'jitter' failed startup (optest)");
             if (errnum) *errnum = ARDENT_R_FIPS_OPTEST;
             return NULL;
         }
@@ -98,14 +101,15 @@ void* stub_jitter_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Allocate for source context
     ctx = ardent_zalloc(sizeof(JITTER_CTX));
     if (ctx == NULL) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'jitter' failed startup (malloc)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'jitter' failed startup (malloc)");
         if (errnum) *errnum = ARDENT_R_MALLOC_FAIL;
         return NULL;
     }
 
     // Pull runtime configuration from params
+    ctx->logging = logging;
     if ((result = load_params(prov_ctx, ctx)) != ARDENT_R_SUCCESS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'jitter' failed startup (load params)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'jitter' failed startup (load params)");
         if (errnum) *errnum = result;
         goto err;
     }
@@ -113,7 +117,7 @@ void* stub_jitter_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Set entropy factors
     full_entropy_sz = ctx->block_size * ctx->block_count;
     if (full_entropy_sz < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'jitter' failed startup (block size check)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'jitter' failed startup (block size check)");
         if (errnum) *errnum = ARDENT_R_INVALID_ARG;
         goto err;
     }
@@ -126,28 +130,28 @@ void* stub_jitter_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
                 "%s",
                 base_name);
     if (len < 0) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Unable to format source name");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Unable to format source name");
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
         goto err;
     }
     if ((size_t)len >= sizeof(ctx->name)) {
-        LOG_FORMATTED_ERROR(MODULE_NAME,
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME,
                             "Seed source name '%s' truncated",
                             base_name);
     }
 
     // Initialize source
     if ((ret = jent_entropy_init_ex(ctx->osr, JENT_ARDENT_FLAGS)) != 0) {
-        LOG_FORMATTED_ERROR(MODULE_NAME, "Seed source 'jitter' failed startup (library); errnum (%d)", ret);
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME, "Seed source 'jitter' failed startup (library); errnum (%d)", ret);
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
         goto err;
     }
 
     // Start initialized
     if (ctx->full_entropy)
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'jitter' startup successful (full entropy)");
+        ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'jitter' startup successful (full entropy)");
     else
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'jitter' startup successful (%.6f ent-per-bit)", ctx->entropy_per_bit);
+        ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'jitter' startup successful (%.6f ent-per-bit)", ctx->entropy_per_bit);
 
     ctx->state = ARDENT_RAND_STATE_READY;
 
@@ -186,7 +190,7 @@ ARDENT_RESULT stub_jitter_gather(void *stub_ctx, unsigned char *out, size_t *out
         }
         debug = getenv(ENV_OPTEST_SEED_JITTER_FATAL);
         if (debug) {
-            ctx->state = ARDENT_RAND_STATE_ERROR;
+            if (ctx) ctx->state = ARDENT_RAND_STATE_ERROR;
             return ARDENT_R_SEED_FATAL_ERROR;
         }
     }
@@ -197,11 +201,11 @@ ARDENT_RESULT stub_jitter_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Validate context
     if (!ctx || !out || !out_len) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NULL_ARG);
+        LOG_ARDENT_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, ARDENT_R_NULL_ARG);
         return ARDENT_R_NULL_ARG;
     }
     if (nbits < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_INVALID_ARG);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
         return ARDENT_R_INVALID_ARG;
     }
 
@@ -215,13 +219,13 @@ ARDENT_RESULT stub_jitter_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Check for adequate size
     if (*out_len < gather_bytes) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
         return ARDENT_R_SEED_BUFFER_TOO_SMALL;
     }
 
     // Check state
     if (ctx->state != ARDENT_RAND_STATE_READY) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_NOT_READY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_NOT_READY);
         return ARDENT_R_SEED_NOT_READY;
     }
 
@@ -243,7 +247,7 @@ ARDENT_RESULT stub_jitter_gather(void *stub_ctx, unsigned char *out, size_t *out
          * https://github.com/smuellerDD/jitterentropy-library/blob/master/doc/jitterentropy.3#L234
          */
         if (result < -5) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_FATAL_ERROR);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_FATAL_ERROR);
             rv = ARDENT_R_SEED_FATAL_ERROR;
             break;
         }
@@ -294,7 +298,6 @@ const char* stub_jitter_get_name(void* stub_ctx)
 {
     JITTER_CTX *ctx = (JITTER_CTX *)stub_ctx;
     if (!ctx) {
-        ardent_log(LOG_LVL_WARN, MODULE_NAME, "get_name(jitter) called with NULL context (should not happen)");
         return NULL;
     }   
     return (const char*) ctx->name;
@@ -346,14 +349,14 @@ static ARDENT_RESULT load_params(void* prov_ctx, JITTER_CTX *ctx)
     *p = OSSL_PARAM_construct_end();
 
     if (!ardent_get_core_params(prov_ctx, params)) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
         return ARDENT_R_CONFIG_LOOKUP_FAILURE;
     }
 
     // Oversample Rate
     if (osr_str) {
         if (!parse_uint32(osr_str, &ctx->osr) || ctx->osr == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
@@ -362,7 +365,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, JITTER_CTX *ctx)
             ctx->osr = 4;  // Set from ESV
         }
         else {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
             return ARDENT_R_CONFIG_PARAMETER_MISSING;
         }
     }
@@ -370,7 +373,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, JITTER_CTX *ctx)
     // Block Size
     if (bsize_str) {
         if (!parse_uint32(bsize_str, &ctx->block_size) || ctx->block_size == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
@@ -379,7 +382,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, JITTER_CTX *ctx)
             ctx->block_size = 64;
         }
         else {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
             return ARDENT_R_CONFIG_PARAMETER_MISSING;
         }
     }
@@ -387,7 +390,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, JITTER_CTX *ctx)
     // Block Count
     if (bcount_str) {
         if (!parse_uint32(bcount_str, &ctx->block_count) || ctx->block_count == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
@@ -396,7 +399,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, JITTER_CTX *ctx)
             ctx->block_count = 1;
         }
         else {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
             return ARDENT_R_CONFIG_PARAMETER_MISSING;
         }
     }
