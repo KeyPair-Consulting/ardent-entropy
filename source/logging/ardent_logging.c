@@ -55,6 +55,7 @@
 static const char *const level_strings[] = { "FATAL", "ALERT", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG" };
 
 typedef struct log_sink_st {
+	/* The name belongs to the sink instance and remains valid until free_fn. */
 	const char           *name;
 	const SINK_FUNCTIONS *fn;
 	void                 *ctx;
@@ -96,17 +97,18 @@ static ARDENT_RESULT ardent_log_add_sink(ARDENT_LOGGING_CTX *ctx,
 
 	if (ctx->sink_count == MAX_SINK_COUNT)
 		return ARDENT_R_NO_SLOTS;
+	sink = &ctx->sinks[ctx->sink_count];
 	sink->ctx = funcs->new_fn(prov_ctx);
-	if (!sink->ctx)
+	if (!sink->ctx) {
 		return startup_error;
-	sink = &ctx->sinks[ctx->sink_count++];
+	}
 	sink->fn = funcs;
-	/* The name belongs to the sink instance and remains valid until free_fn. */
 	sink->name = funcs->name_fn(sink->ctx);
 	if (!sink->name) {
 		funcs->free_fn(sink->ctx);
 		return ARDENT_R_INVALID_ARG;
 	}
+	ctx->sink_count++;
 	if (ardent_trace_sink_enabled)
 		ardent_trace_fmt("ARDENT-SINK", "Adding log sink '%s' to slot #%d",
 						 sink->name, (int)(ctx->sink_count - 1));

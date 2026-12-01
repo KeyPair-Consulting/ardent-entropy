@@ -330,6 +330,13 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
         return ARDENT_R_SUCCESS;
     }
 
+    // Fix minimum source request size to ARDENT_SECURITY_STRENGTH_BITS
+    // Seed sources must gather at least ARDENT_SECURITY_STRENGTH_BITS 
+    //   of entropy for each gather operation (JH: citation needed)
+    if (nbits < ARDENT_SECURITY_STRENGTH_BITS) {
+        nbits = ARDENT_SECURITY_STRENGTH_BITS;
+    }
+
     // Get total size
     source = (validated)?ctx->valid:ctx->addl;
     while (source->seed_ctx) {
