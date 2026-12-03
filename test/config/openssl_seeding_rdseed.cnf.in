@@ -1,0 +1,17 @@
+openssl_conf = openssl_init
+config_diagnostics = 1
+.include @ARDENT_TEST_CONFIG_DIR@/ardent_seeding_rdseed.cnf
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+ardent = ardent_sect
+default = default_sect
+base = base_sect
+
+[default_sect]
+activate = 1
+
+[base_sect]
+activate = 1

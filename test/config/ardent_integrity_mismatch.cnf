@@ -1,0 +1,16 @@
+[ardent_sect]
+activate = 1
+.include @ARDENT_TEST_CONFIG_BUILD@/module_mismatch.mac
+
+seed = seed_sect
+seed.perso = "ARDent mismatched module MAC test"
+seed.rbg-entropy-mode = RBG2
+seed.req-hardware-source = 0
+
+[seed_sect]
+rdseed = rdseed_sect
+
+[rdseed_sect]
+activate = 1
+validated = ETEST
+hardware-source = 1
