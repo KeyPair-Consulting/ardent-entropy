@@ -253,6 +253,4 @@ Detailed worker lifecycle, ring-buffer behavior, option interactions, testing,
 and failure-injection procedures are documented separately or deferred for
 later revisions of this document.
 
-
-
-
+Async mode is NOT implemented yet in the PreRC1; it is on the TODO.md list.

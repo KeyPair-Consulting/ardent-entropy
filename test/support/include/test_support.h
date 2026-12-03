@@ -18,6 +18,7 @@ typedef struct test_support_context_st {
 } TEST_SUPPORT_CONTEXT;
 
 typedef struct test_support_options_st {
+    int optest;
     const char *openssl_default;
     const char *openssl_secondary;
     const char *module_directory;
@@ -35,7 +36,6 @@ typedef struct test_support_options_st {
     const char *seeding_osrand;
     const char *seeding_invalid;
     const char *integrity_mismatch;
-    int optest;
     const char *seeding_unknown;
     const char *seeding_missing;
     const char *seeding_external_counter;

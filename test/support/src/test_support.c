@@ -313,36 +313,36 @@ int test_support_file_range_contains(const char *path,
 TEST_SUPPORT_OPTIONS test_support_default_options(void)
 {
     TEST_SUPPORT_OPTIONS options = {
-        ARDENT_TEST_OPENSSL_DEFAULT,
-        ARDENT_TEST_OPENSSL_SECONDARY,
-        ARDENT_TEST_MODULE_DIRECTORY,
-        ARDENT_TEST_LOGGING_SYSLOG,
-        ARDENT_TEST_LOGGING_STDERR,
-        ARDENT_TEST_LOGGING_NONE,
-        ARDENT_TEST_LOGGING_LEVEL_INFO,
-        ARDENT_TEST_LOGGING_INVALID_LEVEL,
-        ARDENT_TEST_LOGGING_EXTERNAL_INVALID,
-        ARDENT_TEST_LOGGING_EXTERNAL_VALID,
-        ARDENT_TEST_SEEDING_RBG2,
-        ARDENT_TEST_SEEDING_RBG3,
-        ARDENT_TEST_SEEDING_NO_VALIDATED,
-        ARDENT_TEST_SEEDING_RDSEED,
-        ARDENT_TEST_SEEDING_OSRAND,
-        ARDENT_TEST_SEEDING_INVALID,
-        ARDENT_TEST_INTEGRITY_MISMATCH,
-        0,
-        ARDENT_TEST_SEEDING_UNKNOWN,
-        ARDENT_TEST_SEEDING_MISSING,
-        ARDENT_TEST_SEEDING_EXTERNAL_COUNTER,
-        ARDENT_TEST_SEEDING_RDRAND,
-        ARDENT_TEST_SEEDING_ALL_SOURCES_PARTIAL,
-        ARDENT_TEST_SEEDING_MIXED_EXTERNAL_RDSEED,
-        ARDENT_TEST_SEEDING_MIXED_EXTERNAL_OSRAND,
-        ARDENT_TEST_SEEDING_FIXTURE_FAIL_NEW,
-        ARDENT_TEST_SEEDING_FIXTURE_FAIL_GATHER,
-        ARDENT_TEST_SEEDING_FIXTURE_FATAL,
-        ARDENT_TEST_SEEDING_FIXTURE_SHORT_READ,
-        ARDENT_TEST_SEEDING_FIXTURE_STUCK
+        .optest = 0,
+        .openssl_default = ARDENT_TEST_OPENSSL_DEFAULT,
+        .openssl_secondary = ARDENT_TEST_OPENSSL_SECONDARY,
+        .module_directory = ARDENT_TEST_MODULE_DIRECTORY,
+        .logging_syslog = ARDENT_TEST_LOGGING_SYSLOG,
+        .logging_stderr = ARDENT_TEST_LOGGING_STDERR,
+        .logging_none = ARDENT_TEST_LOGGING_NONE,
+        .logging_level_info = ARDENT_TEST_LOGGING_LEVEL_INFO,
+        .logging_invalid_level = ARDENT_TEST_LOGGING_INVALID_LEVEL,
+        .logging_external_invalid = ARDENT_TEST_LOGGING_EXTERNAL_INVALID,
+        .logging_external_valid = ARDENT_TEST_LOGGING_EXTERNAL_VALID,
+        .seeding_rbg2 = ARDENT_TEST_SEEDING_RBG2,
+        .seeding_rbg3 = ARDENT_TEST_SEEDING_RBG3,
+        .seeding_no_validated = ARDENT_TEST_SEEDING_NO_VALIDATED,
+        .seeding_rdseed = ARDENT_TEST_SEEDING_RDSEED,
+        .seeding_osrand = ARDENT_TEST_SEEDING_OSRAND,
+        .seeding_invalid = ARDENT_TEST_SEEDING_INVALID,
+        .integrity_mismatch = ARDENT_TEST_INTEGRITY_MISMATCH,
+        .seeding_unknown = ARDENT_TEST_SEEDING_UNKNOWN,
+        .seeding_missing = ARDENT_TEST_SEEDING_MISSING,
+        .seeding_external_counter = ARDENT_TEST_SEEDING_EXTERNAL_COUNTER,
+        .seeding_rdrand = ARDENT_TEST_SEEDING_RDRAND,
+        .seeding_all_sources_partial = ARDENT_TEST_SEEDING_ALL_SOURCES_PARTIAL,
+        .seeding_mixed_external_rdseed = ARDENT_TEST_SEEDING_MIXED_EXTERNAL_RDSEED,
+        .seeding_mixed_external_osrand = ARDENT_TEST_SEEDING_MIXED_EXTERNAL_OSRAND,
+        .seeding_fixture_fail_new = ARDENT_TEST_SEEDING_FIXTURE_FAIL_NEW,
+        .seeding_fixture_fail_gather = ARDENT_TEST_SEEDING_FIXTURE_FAIL_GATHER,
+        .seeding_fixture_fatal = ARDENT_TEST_SEEDING_FIXTURE_FATAL,
+        .seeding_fixture_short_read = ARDENT_TEST_SEEDING_FIXTURE_SHORT_READ,
+        .seeding_fixture_stuck = ARDENT_TEST_SEEDING_FIXTURE_STUCK
     };
 #ifdef FIPS_OPTEST
     options.optest = 1;
@@ -359,7 +359,9 @@ int test_support_parse_path_options(int argc, char **argv,
         return 0;
 
     for (i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--openssl-default") == 0 && i + 1 < argc)
+        if (strcmp(argv[i], "--optest") == 0)
+            options->optest = 1;
+        else if (strcmp(argv[i], "--openssl-default") == 0 && i + 1 < argc)
             options->openssl_default = argv[++i];
         else if (strcmp(argv[i], "--openssl-secondary") == 0 && i + 1 < argc)
             options->openssl_secondary = argv[++i];
@@ -395,8 +397,6 @@ int test_support_parse_path_options(int argc, char **argv,
             options->seeding_unknown = argv[++i];
         else if (strcmp(argv[i], "--seeding-missing") == 0 && i + 1 < argc)
             options->seeding_missing = argv[++i];
-        else if (strcmp(argv[i], "--optest") == 0)
-            options->optest = 1;
         else if (strcmp(argv[i], "--integrity-mismatch") == 0 && i + 1 < argc)
             options->integrity_mismatch = argv[++i];
         else if (strcmp(argv[i], "--seeding-external-counter") == 0 && i + 1 < argc)
