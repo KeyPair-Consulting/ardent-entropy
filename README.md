@@ -24,6 +24,19 @@ In the current form, it is a fully working provider and entropy source, and all 
 
 The current timeline is to release RC1 by Dec 31, 2026. Release of 1.0.0 will follow the release of the stable OpenSSL 4.x version intended for FIPS 140-3 validation.
 
+## DOCUMENTATION
+
+The root documentation files cover these project topics:
+
+- [README.md](README.md) — This document -- Project overview, status, build, and installation information.
+- [BUILD-TESTING.md](BUILD-TESTING.md) — Build requirements and instructions for running the automated test suite with CTest.
+- [CHANGES.md](CHANGES.md) — Release change history.
+- [CUSTOM-SYSLOG.md](CUSTOM-SYSLOG.md) — Instructions on how to create and configure syslog to direct ARDent log entries to a custom file syslog file (e.g. /var/log/ardent.log).
+- [DEBUGGING.md](DEBUGGING.md) — Details and discussion of the debuggin features build into ARDent, including trace, profiling, and runtime debugging facilities.
+- [SEEDING.md](SEEDING.md) — Details and discussion about entropy-source configuration, seeding behavior, and entropy flow.
+- [SERVICES.md](SERVICES.md) — A list of runtime services and externally visible functions, maintained an artifact for FIPS 1094-3 validation; this inventory is marked as needing refresh before release.
+- [TODO.md](TODO.md) — Remaining development and release tasks.
+
 ## BUILDING
 
 ARDent requires CMake, a compatible OpenSSL 3.5.x installation, and a prebuilt
