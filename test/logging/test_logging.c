@@ -206,6 +206,10 @@ static int run_external_invalid(void)
 
 static int run_external_valid(void)
 {
+#ifdef ARDENT_DISABLE_EXTERNAL
+    printf("SKIPPED: external-sink-valid requires runtime external loading (external=OFF)\n");
+    return TEST_SUPPORT_EXIT_SKIPPED;
+#endif
     TEST_SUPPORT_CONTEXT context;
 
     if (!test_support_load_provider(&context,
@@ -375,6 +379,7 @@ int main(int argc, char **argv)
             return run_group(argv[i]);
         }
         if (strcmp(argv[i], "--test") == 0) {
+            int result;
             char preserve_path[4096];
 
             if (++i >= argc)
@@ -385,7 +390,10 @@ int main(int argc, char **argv)
                 return 1;
             if (preserve)
                 printf("Preserved output directory: %s\n", preserve_path);
-            if (!run_test(argv[i])) {
+            result = run_test(argv[i]);
+            if (result == TEST_SUPPORT_EXIT_SKIPPED)
+                return TEST_SUPPORT_EXIT_SKIPPED;
+            if (!result) {
                 fprintf(stderr, "Logging test FAILED: %s\n", argv[i]);
                 return 1;
             }
@@ -407,12 +415,17 @@ int main(int argc, char **argv)
                 TEST_ASLR_PREACCESS_REPEAT
             };
             int passed = 0;
+            int skipped = 0;
             int failed = 0;
             unsigned int j;
 
             for (j = 0; j < sizeof(tests) / sizeof(tests[0]); ++j) {
                 printf("TEST %-30s", tests[j]);
-                if (run_test(tests[j])) {
+                int result = run_test(tests[j]);
+                if (result == TEST_SUPPORT_EXIT_SKIPPED) {
+                    printf("SKIP\n");
+                    ++skipped;
+                } else if (result) {
                     printf("PASS\n");
                     ++passed;
                 } else {
@@ -422,8 +435,8 @@ int main(int argc, char **argv)
             }
 
             printf("********************\n");
-            printf("Logging master summary: %d/%zu passed, %d failed\n",
-                   passed, sizeof(tests) / sizeof(tests[0]), failed);
+                 printf("Logging master summary: %d passed, %d skipped, %d failed\n",
+                     passed, skipped, failed);
             return failed == 0 ? 0 : 1;
         }
         fprintf(stderr, "Unknown logging test option: %s\n", argv[i]);

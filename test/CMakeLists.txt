@@ -176,10 +176,17 @@ configure_file(
     "${ARDENT_TEST_ROOT}/config/openssl_seeding_all_sources_partial.cnf.in"
     "${ARDENT_TEST_CONFIG_BUILD}/openssl_seeding_all_sources_partial.cnf"
     @ONLY)
-configure_file(
-    "${ARDENT_TEST_ROOT}/config/ardent_seeding_all_sources_partial.cnf"
-    "${ARDENT_TEST_CONFIG_BUILD}/ardent_seeding_all_sources_partial.cnf"
-    @ONLY)
+if(external)
+    configure_file(
+        "${ARDENT_TEST_ROOT}/config/ardent_seeding_all_sources_partial.cnf"
+        "${ARDENT_TEST_CONFIG_BUILD}/ardent_seeding_all_sources_partial.cnf"
+        @ONLY)
+else()
+    configure_file(
+        "${ARDENT_TEST_ROOT}/config/ardent_seeding_all_sources_partial_noexternal.cnf"
+        "${ARDENT_TEST_CONFIG_BUILD}/ardent_seeding_all_sources_partial.cnf"
+        @ONLY)
+endif()
 configure_file(
     "${ARDENT_TEST_ROOT}/config/openssl_seeding_mixed_external_rdseed.cnf.in"
     "${ARDENT_TEST_CONFIG_BUILD}/openssl_seeding_mixed_external_rdseed.cnf"
@@ -368,6 +375,7 @@ foreach(test_name IN ITEMS
     set_tests_properties("logging.test.${test_name}" PROPERTIES
         WORKING_DIRECTORY "${TEST_LOGGING_GROUP_WORK}/isolation"
         LABELS "logging;individual"
+        SKIP_RETURN_CODE 77
         TIMEOUT 60)
 endforeach()
 
@@ -429,6 +437,8 @@ endforeach()
 
 add_executable(test_seeding
     seeding/test_seeding.c
+    ${ARDent_SOURCE_DIR}/source/ardent_internal.c
+    ${ARDent_SOURCE_DIR}/source/ardent_cpuinfo.c
     ${ARDent_SOURCE_DIR}/source/seeding/ringbuffer.c)
 set_target_properties(test_seeding PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${ARDENT_TEST_BIN_DIR}")
@@ -437,7 +447,7 @@ target_include_directories(test_seeding PRIVATE
     "${ARDent_SOURCE_DIR}/include/openssl"
     "${ARDent_SOURCE_DIR}/source"
     "${OPENSSL_INCLUDEDIR}")
-target_link_libraries(test_seeding PRIVATE ardent_test_support ARDent_provider "${OPENSSL_LIB}")
+target_link_libraries(test_seeding PRIVATE ardent_test_support "${OPENSSL_LIB}")
 add_dependencies(test_seeding test_provider_prepare)
 
 set(TEST_SEEDING_GROUP_WORK "${ARDENT_TEST_WORK_ROOT}/seeding")
@@ -536,14 +546,15 @@ foreach(test_name IN ITEMS
 endforeach()
 
 add_executable(test_runtime
-    runtime/test_runtime.c)
+    runtime/test_runtime.c
+    ${ARDent_SOURCE_DIR}/source/ardent_cpuinfo.c)
 set_target_properties(test_runtime PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${ARDENT_TEST_BIN_DIR}")
 target_include_directories(test_runtime PRIVATE
     "${ARDent_SOURCE_DIR}/include"
     "${ARDent_SOURCE_DIR}/include/openssl"
     "${OPENSSL_INCLUDEDIR}")
-target_link_libraries(test_runtime PRIVATE ardent_test_support ARDent_provider "${OPENSSL_LIB}")
+target_link_libraries(test_runtime PRIVATE ardent_test_support "${OPENSSL_LIB}")
 add_dependencies(test_runtime test_provider_prepare)
 
 set(TEST_RUNTIME_GROUP_WORK "${ARDENT_TEST_WORK_ROOT}/runtime")
@@ -582,7 +593,7 @@ target_include_directories(test_integrity PRIVATE
     "${ARDent_SOURCE_DIR}/include/openssl"
     "${ARDent_SOURCE_DIR}/source"
     "${OPENSSL_INCLUDEDIR}")
-target_link_libraries(test_integrity PRIVATE ardent_test_support ARDent_provider "${OPENSSL_LIB}")
+target_link_libraries(test_integrity PRIVATE ardent_test_support "${OPENSSL_LIB}")
 add_dependencies(test_integrity test_provider_prepare)
 
 set(TEST_INTEGRITY_GROUP_WORK "${ARDENT_TEST_WORK_ROOT}/integrity")
@@ -654,29 +665,34 @@ foreach(test_name IN ITEMS
         TIMEOUT 60)
 endforeach()
 
-add_library(test_ardent_seed_source MODULE
-    seed_source/ardent_test_seed_source.c)
-set_target_properties(test_ardent_seed_source PROPERTIES
-    OUTPUT_NAME "ardent_test_seed_source"
-    PREFIX ""
-    LIBRARY_OUTPUT_DIRECTORY "${ARDENT_TEST_MODULE_DIR}")
-target_include_directories(test_ardent_seed_source PRIVATE
-    "${ARDent_SOURCE_DIR}/include"
-    "${ARDent_SOURCE_DIR}/include/openssl"
-    "${OPENSSL_INCLUDEDIR}")
+if(external)
+    add_library(test_ardent_seed_source MODULE
+        seed_source/ardent_test_seed_source.c)
+    set_target_properties(test_ardent_seed_source PROPERTIES
+        OUTPUT_NAME "ardent_test_seed_source"
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${ARDENT_TEST_MODULE_DIR}")
+    target_include_directories(test_ardent_seed_source PRIVATE
+        "${ARDent_SOURCE_DIR}/include"
+        "${ARDent_SOURCE_DIR}/include/openssl"
+        "${OPENSSL_INCLUDEDIR}")
+    target_link_libraries(test_ardent_seed_source PRIVATE "${OPENSSL_LIB}")
 
-target_link_libraries(test_ardent_seed_source PRIVATE "${OPENSSL_LIB}")
+    add_executable(test_seed_source
+        seed_source/test_seed_source.c)
+    target_include_directories(test_seed_source PRIVATE
+        "${ARDent_SOURCE_DIR}/include"
+        "${ARDent_SOURCE_DIR}/include/openssl"
+        "${OPENSSL_INCLUDEDIR}")
+    target_link_libraries(test_seed_source PRIVATE "${OPENSSL_LIB}" ${CMAKE_DL_LIBS})
+    add_dependencies(test_seed_source test_ardent_seed_source)
+else()
+    add_executable(test_seed_source
+        seed_source/test_seed_source_disabled.c)
+endif()
 
-add_executable(test_seed_source
-    seed_source/test_seed_source.c)
 set_target_properties(test_seed_source PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${ARDENT_TEST_BIN_DIR}")
-target_include_directories(test_seed_source PRIVATE
-    "${ARDent_SOURCE_DIR}/include"
-    "${ARDent_SOURCE_DIR}/include/openssl"
-    "${OPENSSL_INCLUDEDIR}")
-target_link_libraries(test_seed_source PRIVATE "${OPENSSL_LIB}" dl)
-add_dependencies(test_seed_source test_ardent_seed_source)
 
 set(TEST_SEED_SOURCE_GROUP_WORK "${ARDENT_TEST_WORK_ROOT}/seed-source")
 file(MAKE_DIRECTORY "${TEST_SEED_SOURCE_GROUP_WORK}")
@@ -693,6 +709,7 @@ add_test(NAME seed-source.group.source-contract
 set_tests_properties(seed-source.group.source-contract PROPERTIES
     WORKING_DIRECTORY "${TEST_SEED_SOURCE_GROUP_WORK}"
     LABELS "seeding;group;source-contract"
+    SKIP_RETURN_CODE 77
     TIMEOUT 60)
 
 foreach(test_name IN ITEMS
@@ -708,5 +725,6 @@ foreach(test_name IN ITEMS
     set_tests_properties("seed-source.test.${test_name}" PROPERTIES
         WORKING_DIRECTORY "${TEST_SEED_SOURCE_GROUP_WORK}"
         LABELS "seeding;individual;source-contract"
+        SKIP_RETURN_CODE 77
         TIMEOUT 60)
 endforeach()

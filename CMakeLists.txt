@@ -138,7 +138,7 @@ ENDIF (verbose)
 SET(external ON CACHE BOOL "Specify to enable the use of external libraries to extend capabilities; requires runtime linking which may not be available in all environment (default: ON)")
 IF (NOT external)
     MESSAGE("-- Support for external libraries is DISABLED")
-    LIST(APPEND _LIB_CFLAGS "-D_DISABLE_EXTERNAL")
+    ADD_COMPILE_DEFINITIONS(ARDENT_DISABLE_EXTERNAL)
 ENDIF (NOT external)
 
 # ##################################################
