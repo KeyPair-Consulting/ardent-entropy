@@ -123,6 +123,7 @@ static int ardent_debug_write_banner(FILE *stream,
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_validate_filename(const char *path)
 {
     struct stat st;
@@ -145,12 +146,14 @@ int ardent_debug_validate_filename(const char *path)
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_is_enabled_flag(const char *name)
 {
     const char *value = getenv(name);
     return value != NULL && strcmp(value, "1") == 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_is_stream_name(const char *name, FILE **out_stream)
 {
     if (out_stream)
@@ -174,6 +177,7 @@ int ardent_debug_is_stream_name(const char *name, FILE **out_stream)
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_parse_bool(const char *value, int *out)
 {
     if (!value || !out)
@@ -189,6 +193,7 @@ int ardent_debug_parse_bool(const char *value, int *out)
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 uint32_t ardent_debug_parse_u32_env(const char *value)
 {
     char *end = NULL;
@@ -205,6 +210,7 @@ uint32_t ardent_debug_parse_u32_env(const char *value)
     return (uint32_t)parsed;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_parse_interval(const char *value, uint32_t *out)
 {
     uint32_t interval;
@@ -220,6 +226,7 @@ int ardent_debug_parse_interval(const char *value, uint32_t *out)
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_debug_report_error_once(const char *tag, const char *fmt, ...)
 {
     static char last_tag[64] = {0};
@@ -247,6 +254,7 @@ void ardent_debug_report_error_once(const char *tag, const char *fmt, ...)
     fprintf(stderr, "%s: %s\n", tag ? tag : "LOG ERROR", buf);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 uint64_t ardent_debug_monotonic_us(void)
 {
 #if defined(OPENSSL_SYS_WINDOWS) || defined(WINDOWS)
@@ -305,6 +313,7 @@ uint64_t ardent_debug_monotonic_us(void)
 #endif
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_open_output(const char *name,
                            const char *banner,
                            FILE **out_stream,

@@ -44,6 +44,11 @@ SET_TARGET_PROPERTIES  (ARDent_provider PROPERTIES SUFFIX ${CMAKE_SHARED_LIBRARY
 
 TARGET_COMPILE_OPTIONS (ARDent_provider PRIVATE ${ARDent_LIB_CFLAGS})
 TARGET_LINK_OPTIONS    (ARDent_provider PRIVATE ${ARDent_LIB_LDFLAGS})
+IF (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	# Keep symbols from the bundled static Jitterentropy archive out of the
+	# provider's dynamic symbol table.
+	TARGET_LINK_OPTIONS (ARDent_provider PRIVATE "-Wl,--exclude-libs,ALL")
+ENDIF ()
 
 #TARGET_LINK_LIBRARIES  (ARDent_provider PRIVATE ${OPENSSL_LIB})
 TARGET_LINK_LIBRARIES  (ARDent_provider PRIVATE ${OPENSSL_LIB_PATH}/libcrypto${CMAKE_SHARED_LIBRARY_SUFFIX})

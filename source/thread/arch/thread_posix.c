@@ -8,6 +8,7 @@
  */
 
 #include <internal/thread_arch.h>
+#include "ardent/ardent.h"
 
 #if defined(OPENSSL_THREADS_POSIX)
 #define _GNU_SOURCE
@@ -32,6 +33,7 @@ static void *thread_start_thunk(void *vthread)
     return NULL;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_spawn(CRYPTO_THREAD *thread)
 {
     int ret;
@@ -60,6 +62,7 @@ fail:
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_perform_join(CRYPTO_THREAD *thread, CRYPTO_THREAD_RETVAL *retval)
 {
     void *thread_retval;
@@ -84,17 +87,20 @@ int ossl_crypto_thread_native_perform_join(CRYPTO_THREAD *thread, CRYPTO_THREAD_
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_exit(void)
 {
     pthread_exit(NULL);
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_is_self(CRYPTO_THREAD *thread)
 {
     return pthread_equal(*(pthread_t *)thread->handle, pthread_self());
 }
 
+EXPORT_VISIBILITY_HIDDEN
 CRYPTO_MUTEX *ossl_crypto_mutex_new(void)
 {
     pthread_mutex_t *mutex;
@@ -108,6 +114,7 @@ CRYPTO_MUTEX *ossl_crypto_mutex_new(void)
     return (CRYPTO_MUTEX *)mutex;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_mutex_try_lock(CRYPTO_MUTEX *mutex)
 {
     pthread_mutex_t *mutex_p;
@@ -120,6 +127,7 @@ int ossl_crypto_mutex_try_lock(CRYPTO_MUTEX *mutex)
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_mutex_lock(CRYPTO_MUTEX *mutex)
 {
     int rc;
@@ -130,6 +138,7 @@ void ossl_crypto_mutex_lock(CRYPTO_MUTEX *mutex)
     OPENSSL_assert(rc == 0);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_mutex_unlock(CRYPTO_MUTEX *mutex)
 {
     int rc;
@@ -140,6 +149,7 @@ void ossl_crypto_mutex_unlock(CRYPTO_MUTEX *mutex)
     OPENSSL_assert(rc == 0);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_mutex_free(CRYPTO_MUTEX **mutex)
 {
     pthread_mutex_t **mutex_p;
@@ -154,6 +164,7 @@ void ossl_crypto_mutex_free(CRYPTO_MUTEX **mutex)
     *mutex = NULL;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 CRYPTO_CONDVAR *ossl_crypto_condvar_new(void)
 {
     pthread_cond_t *cv_p;
@@ -167,6 +178,7 @@ CRYPTO_CONDVAR *ossl_crypto_condvar_new(void)
     return (CRYPTO_CONDVAR *)cv_p;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_wait(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex)
 {
     pthread_cond_t *cv_p;
@@ -177,6 +189,7 @@ void ossl_crypto_condvar_wait(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex)
     pthread_cond_wait(cv_p, mutex_p);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_wait_timeout(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex,
     OSSL_TIME deadline)
 {
@@ -202,6 +215,7 @@ void ossl_crypto_condvar_wait_timeout(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex,
     }
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_broadcast(CRYPTO_CONDVAR *cv)
 {
     pthread_cond_t *cv_p;
@@ -210,6 +224,7 @@ void ossl_crypto_condvar_broadcast(CRYPTO_CONDVAR *cv)
     pthread_cond_broadcast(cv_p);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_signal(CRYPTO_CONDVAR *cv)
 {
     pthread_cond_t *cv_p;
@@ -218,6 +233,7 @@ void ossl_crypto_condvar_signal(CRYPTO_CONDVAR *cv)
     pthread_cond_signal(cv_p);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_free(CRYPTO_CONDVAR **cv)
 {
     pthread_cond_t **cv_p;

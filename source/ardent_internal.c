@@ -97,7 +97,7 @@ size_t ardent_trimwhitespace(char *out, size_t len, const char *str)
 	return out_size;
 }
 
-EXPORT_VISIBILITY_DEFAULT
+EXPORT_VISIBILITY_HIDDEN
 int parse_uint32(const char *text, uint32_t *value)
 {
     char *end = NULL;

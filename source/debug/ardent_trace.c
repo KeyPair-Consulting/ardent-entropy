@@ -63,9 +63,13 @@ void ardent_trace_sub_fmt(const char* module, const char* submodule, const char*
  * ************************************************************************************************
  * ***********************************************************************************************/
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_trace_seed_enabled = 0;
+EXPORT_VISIBILITY_HIDDEN
 int ardent_trace_sink_enabled = 0;
+EXPORT_VISIBILITY_HIDDEN
 int ardent_trace_thread_enabled = 0;
+EXPORT_VISIBILITY_HIDDEN
 int ardent_trace_lazy_write = 0;
 
 static int trace_enabled = 0;
@@ -175,6 +179,7 @@ void ardent_trace_fmt(const char* module, const char* fmt, ...)
 	va_end(args);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_trace_sub_fmt(const char* module, const char* submodule, const char* fmt, ...)
 {
 	va_list args;
@@ -184,6 +189,7 @@ void ardent_trace_sub_fmt(const char* module, const char* submodule, const char*
 	va_end(args);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_trace_sub(const char* module, const char* submodule, const char* msg)
 {
 	if (!msg)

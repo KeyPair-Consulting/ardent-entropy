@@ -162,6 +162,7 @@ void ardent_debug_destroy_sink(ARDENT_DEBUG_SINK *sink)
 	OPENSSL_free(sink);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 ARDENT_DEBUG_SINK *ardent_debug_sink_acquire(const char *name,
 										 const char *error_tag,
 										 const char *env_name)
@@ -226,6 +227,7 @@ ARDENT_DEBUG_SINK *ardent_debug_sink_acquire(const char *name,
 	return sink;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_debug_sink_release(ARDENT_DEBUG_SINK **sink_ptr)
 {
 	ARDENT_DEBUG_SINK *sink;
@@ -273,6 +275,7 @@ void ardent_debug_sink_release(ARDENT_DEBUG_SINK **sink_ptr)
 		ossl_crypto_mutex_free(&mutex_to_free);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ardent_debug_sink_write(ARDENT_DEBUG_SINK *sink, const char *text, int flush_output)
 {
 	int ok = 1;
@@ -320,6 +323,7 @@ static void ardent_debug_cleanup_if_unused(void)
 		ossl_crypto_mutex_free(&mutex_to_free);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_debug_fini(void)
 {
 	ARDENT_DEBUG_SINK *sink;
@@ -361,6 +365,7 @@ void ardent_debug_fini(void)
 	debug_peer_security = 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_debug_init(void)
 {
 	ARDENT_DEBUG_TRACE_CONFIG trace_config = {0};
@@ -928,6 +933,7 @@ static int ardent_debug_listener_start(void)
 }
 #endif
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_debug_control_init(void *prov_ctx)
 {
 	if (!load_params(prov_ctx))

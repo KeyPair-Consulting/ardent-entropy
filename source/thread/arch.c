@@ -9,7 +9,9 @@
 
 #include <openssl/configuration.h>
 #include <internal/thread_arch.h>
+#include "ardent/ardent.h"
 
+EXPORT_VISIBILITY_HIDDEN
 CRYPTO_THREAD *ossl_crypto_thread_native_start(CRYPTO_THREAD_ROUTINE routine,
     void *data, int joinable)
 {
@@ -44,6 +46,7 @@ fail:
     return NULL;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_join(CRYPTO_THREAD *thread, CRYPTO_THREAD_RETVAL *retval)
 {
     uint64_t req_state_mask;
@@ -103,6 +106,7 @@ fail:
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_clean(CRYPTO_THREAD *handle)
 {
     uint64_t req_state_mask;

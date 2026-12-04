@@ -19,31 +19,33 @@ a list of expected functions that will be exposed in the RC1 release.
 
  Provider interaction
 
-    0000000000004747 g    DF .text	000000000000046c  Base        OSSL_provider_init
-    00000000000050c8 g    DF .text	0000000000000038  Base        ardent_get_core_params
-    0000000000005100 g    DF .text	0000000000000042  Base        ardent_get_core_param_bool
+    000000000000939e g    DF .text  0000000000000648  Base        OSSL_provider_init
+    0000000000008c8c g    DF .text  0000000000000042  Base        ardent_get_core_param_bool
+    0000000000008c54 g    DF .text  0000000000000038  Base        ardent_get_core_params
 
 Logging subsystem
 
-    0000000000007c70 g    DF .text	0000000000000188  Base        ardent_log
-    000000000000766f g    DF .text	00000000000000c5  Base        ardent_log_data
-    000000000000746c g    DF .text	00000000000000e7  Base        ardent_log_add_sink
-    0000000000006ace g    DF .text	0000000000000087  Base        ardent_get_reason_string
-    000000000000770b g    DF .text	0000000000000032  Base        get_log_level_string
-    0000000000007553 g    DF .text	00000000000001b8  Base        read_log_level_string
+    00000000000148eb g    DF .text  00000000000001d8  Base        ardent_log
+    0000000000014ac3 g    DF .text  000000000000011e  Base        ardent_log_data
+    00000000000134c2 g    DF .text  000000000000004d  Base        ardent_trace
+    00000000000132c0 g    DF .text  00000000000000d8  Base        ardent_trace_fmt
+    000000000000b03e g    DF .text  000000000000003f  Base        ardent_get_reason_string
+    0000000000013e0d g    DF .text  0000000000000032  Base        get_log_level_string
+    0000000000013c55 g    DF .text  00000000000001b8  Base        read_log_level_string
 
 Memory and String utilities
 
-    00000000000065f4 g    DF .text	0000000000000028  Base        ardent_free
-    000000000000661c g    DF .text	0000000000000041  Base        ardent_cleanse
-    000000000000665d g    DF .text	0000000000000051  Base        ardent_zalloc
-    00000000000066ae g    DF .text	000000000000010f  Base        ardent_trimwhitespace
+    000000000000a98a g    DF .text  0000000000000036  Base        ardent_cleanse
+    000000000000a92d g    DF .text  0000000000000028  Base        ardent_free
+    000000000000aa11 g    DF .text  000000000000011d  Base        ardent_trimwhitespace
+    000000000000a9c0 g    DF .text  0000000000000051  Base        ardent_zalloc
+    000000000000a955 g    DF .text  0000000000000035  Base        ardent_zeroize
 
 CPU Info utilities
 
-    0000000000006856 g    DF .text	000000000000002d  Base        get_cpuid
-    000000000000693f g    DF .text	00000000000000bc  Base        check_is_amd
-    0000000000006883 g    DF .text	00000000000000bc  Base        check_is_intel
-    0000000000006b8a g    DF .text	0000000000000039  Base        check_aesni_support
-    0000000000006af2 g    DF .text	0000000000000039  Base        check_rdseed_support
-    0000000000006ab9 g    DF .text	0000000000000039  Base        check_rdrand_support
+    000000000000c5ed g    DF .text  000000000000002d  Base        get_cpuid
+    000000000000c6d6 g    DF .text  00000000000000bc  Base        check_is_amd
+    000000000000c792 g    DF .text  000000000000000f  Base        check_is_arm
+    000000000000c61a g    DF .text  00000000000000bc  Base        check_is_intel
+    000000000000c7a1 g    DF .text  0000000000000072  Base        check_rdrand_support
+    000000000000c813 g    DF .text  0000000000000072  Base        check_rdseed_support
