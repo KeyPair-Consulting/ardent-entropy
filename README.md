@@ -29,7 +29,7 @@ The current timeline is to release RC1 by Dec 31, 2026. Release of 1.0.0 will fo
 ## BUILDING
 
 ARDent requires CMake, a compatible OpenSSL 3.5.x installation, and a prebuilt
-Jitterentropy static archive. 
+Jitterentropy static archive.
 
 ### OpenSSL
 
@@ -122,7 +122,6 @@ The important products of the build process are:
   - `ardent_rand`, to generate random numbers in several different ways
   - `ardent_utility`, to interact with OpenSSL providers
   - `ardent_debug`, to interact with the ARDent debugging subsystem
-
 
 ## INSTALLING
 
