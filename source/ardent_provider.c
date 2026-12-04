@@ -72,23 +72,9 @@ typedef struct ardent_provider_ctx_st {
     OSSL_LIB_CTX           *libctx;         /* For all provider modules */
     BIO_METHOD             *corebiometh; 
     SELF_TEST_PARAMS       *st;
-    ARDENT_LOGGING_CTX      *logging;
-    ARDENT_SEEDING_CTX       *seeding;
+    ARDENT_LOGGING_CTX     *logging;
+    ARDENT_SEEDING_CTX     *seeding;
 } ARDENT_PROVIDER_CTX;
-
-EXPORT_VISIBILITY_HIDDEN
-ARDENT_LOGGING_CTX *ardent_provider_get_logging(void *prov_ctx)
-{
-    ARDENT_PROVIDER_CTX *ctx = (ARDENT_PROVIDER_CTX *)prov_ctx;
-    return ctx ? ctx->logging : NULL;
-}
-
-EXPORT_VISIBILITY_HIDDEN
-ARDENT_SEEDING_CTX *ardent_provider_get_seeding(void *prov_ctx)
-{
-    ARDENT_PROVIDER_CTX *ctx = (ARDENT_PROVIDER_CTX *)prov_ctx;
-    return ctx ? ctx->seeding : NULL;
-}
 
 /* Forward declarations to ensure that interface functions are correctly defined */
 static OSSL_FUNC_provider_teardown_fn         ardent_teardown;
@@ -551,3 +537,16 @@ BIO *ardent_bio_new_from_core_bio(void *provctx, OSSL_CORE_BIO *corebio)
     return outbio;
 }
 
+EXPORT_VISIBILITY_HIDDEN
+ARDENT_LOGGING_CTX *ardent_provider_get_logging(void *prov_ctx)
+{
+    ARDENT_PROVIDER_CTX *ctx = (ARDENT_PROVIDER_CTX *)prov_ctx;
+    return ctx ? ctx->logging : NULL;
+}
+
+EXPORT_VISIBILITY_HIDDEN
+ARDENT_SEEDING_CTX *ardent_provider_get_seeding(void *prov_ctx)
+{
+    ARDENT_PROVIDER_CTX *ctx = (ARDENT_PROVIDER_CTX *)prov_ctx;
+    return ctx ? ctx->seeding : NULL;
+}
