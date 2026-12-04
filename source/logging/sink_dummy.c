@@ -15,9 +15,12 @@
  * ***********************************************************************************************/
 /*
  * DEVLOPER'S NOTE:
- * There is a bizarre bug wherein the first sink callback access causes a SEGFAULT.
- * This is a "dummy" (do-nothing) sink to address the issue.
- * See DEVELOPER'S NOTE in "ardent_logging/c" for more information.
+ * This do-nothing sink is an essential startup-only ASLR workaround.
+ * It is never registered for caller use and is never returned by
+ * ardent_logging_new(). It preserves the dummy sink callback table in the
+ * startup pointer-preaccess sequence described at the top of
+ * ardent_logging.c. Do not remove or rename it without replaying the ASLR
+ * startup regression against a clean, unrandomized execution environment.
  */
 
 #include <stdio.h>

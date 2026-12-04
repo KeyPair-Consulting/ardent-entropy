@@ -75,9 +75,8 @@ int sha3_final(SHA3_CTX* ctx, unsigned char *digest, size_t *digest_len)
 
 EXPORT_VISIBILITY_HIDDEN
 int sha3_oneshot(const unsigned char *message, unsigned int len, unsigned char *digest)
-{
+{                   
     SHA3_CTX *ctx = NULL;
-    int ret;
 
     if (!digest || (!message && len > 0))
         return 0;
@@ -90,7 +89,7 @@ int sha3_oneshot(const unsigned char *message, unsigned int len, unsigned char *
     jent_sha3_update(ctx, message, len);
     jent_sha3_final(ctx, digest);
     sha3_ctx_free(ctx);
-    return ret;
+    return 1;
 }
 
 /* ************************************************************************************************

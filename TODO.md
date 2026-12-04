@@ -4,28 +4,6 @@ Task IDs are stable references; priority sections may be reorganized without cha
 
 ## Features and Fix-up before completion of Release Candidate 1 (RC1)
 
-### SEED-LOG-CONTEXT — Turn seeding and logging into context objects, not singletons
-
-Seeding and logging now use provider-owned contexts rather than the legacy KPMP
-module-level singleton configuration. The provider owns `ARDENT_LOGGING_CTX`;
-internal seeding and DRBG constructors borrow it, and built-in entropy stubs
-cache it through the provider getter without changing the external entropy ABI.
-Logging configuration is immutable and core-config-file-only, with private
-construction-time sink registration and an instance-based external logger ABI.
-
-Status:
-
-- **Status:** Context refactor implemented; pending user inspection and approval.
-	No build, test, or diagnostic scan was performed for this documentation update.
-- **Next:** Inspect the implementation and resolution notes in
-	[doc/Static_Report_for_Logging.md](doc/Static_Report_for_Logging.md).
-	The parent migrated SHA2/SHA3 `get_params` to `ERR_raise_data()` on the
-	OpenSSL error queue, with no legacy logger calls: implemented by source
-	inspection, runtime unvalidated; no separate source authorization is needed.
-	Retain the
-	dummy sink and sink-pointer preaccess ASLR workaround; no removal or testing
-	of that workaround was performed.
-
 ### SEED-ASYNC-GATHER — Implement async gather in all `async_seed.c` paths
 
 Currently the provide only operates in synchronous mode (source gather is inline with the entropy request).  This mode will remain an option, but the default operation will be asynchronous, where background threads handle gathing from the sources and the entropy request is fulfilled from a backing ring buffer associated with each source.
@@ -35,7 +13,7 @@ This will be one of the final features added, after all tracing, debugging, and 
 Status:
 
 - **Status:** Partial async/sync infrastructure exists; completing async gather across paths remains pending.
-- **Next:** Inventory all `async_seed.c` gather paths and source wrappers; document which paths gather synchronously versus via worker, then complete and test the missing async paths.
+- **Next:** Inventory all `async_seed.c` gather paths and source wrappers; document which paths gather synchronously versus via worker, then complete and test the missing async paths. Use `BUILD-TESTING.md` and the seeding/ringbuffer CTest coverage to validate completed worker and buffer behavior.
 
 ### SEED-STATE — Better state handling from bottom to top
 

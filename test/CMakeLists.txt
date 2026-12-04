@@ -361,7 +361,8 @@ foreach(test_name IN ITEMS
     external-sink-invalid
     external-sink-valid
     buffer-formatting
-    log-liveness-message)
+    log-liveness-message
+    aslr-preaccess-repeat)
     add_test(NAME "logging.test.${test_name}"
         COMMAND test_logging --test "${test_name}")
     set_tests_properties("logging.test.${test_name}" PROPERTIES

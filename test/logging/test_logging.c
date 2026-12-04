@@ -17,6 +17,7 @@
 #define TEST_EXTERNAL_VALID "external-sink-valid"
 #define TEST_DATA_BUFFER "buffer-formatting"
 #define TEST_LOG_LIVENESS "log-liveness-message"
+#define TEST_ASLR_PREACCESS_REPEAT "aslr-preaccess-repeat"
 
 static void print_usage(const char *program)
 {
@@ -54,6 +55,7 @@ static void print_list(void)
     printf("  %s\n", TEST_EXTERNAL_VALID);
     printf("  %s\n", TEST_DATA_BUFFER);
     printf("  %s\n", TEST_LOG_LIVENESS);
+    printf("  %s\n", TEST_ASLR_PREACCESS_REPEAT);
 }
 
 static TEST_SUPPORT_OPTIONS test_options;
@@ -250,6 +252,26 @@ static int run_log_liveness(void)
     return 1;
 }
 
+static int run_aslr_preaccess_repeat(void)
+{
+    unsigned int i;
+
+    for (i = 0; i < 8; ++i) {
+        TEST_SUPPORT_CONTEXT context;
+
+        if (!test_support_load_provider(&context,
+                                        test_options.logging_stderr,
+                                        "ardent",
+                                        test_options.module_directory))
+            return 0;
+
+        test_support_unload_provider(&context);
+    }
+
+    printf("Repeated startup ASLR pointer preaccess and logging teardown completed successfully\n");
+    return 1;
+}
+
 static int run_test(const char *name)
 {
     if (strcmp(name, TEST_SYSLOG) == 0)
@@ -272,6 +294,8 @@ static int run_test(const char *name)
         return run_data_buffer();
     if (strcmp(name, TEST_LOG_LIVENESS) == 0)
         return run_log_liveness();
+    if (strcmp(name, TEST_ASLR_PREACCESS_REPEAT) == 0)
+        return run_aslr_preaccess_repeat();
 
     fprintf(stderr, "Unknown logging test: %s\n", name);
     print_list();
@@ -281,7 +305,10 @@ static int run_test(const char *name)
 static int run_group(const char *name)
 {
     static const char *sink_tests[] = { TEST_SYSLOG, TEST_STDERR, TEST_NO_SINK };
-    static const char *isolation_tests[] = { TEST_CONTEXT_ISOLATION };
+    static const char *isolation_tests[] = {
+        TEST_CONTEXT_ISOLATION,
+        TEST_ASLR_PREACCESS_REPEAT
+    };
     const char **tests;
     size_t test_count;
     size_t i;
@@ -376,7 +403,8 @@ int main(int argc, char **argv)
                 TEST_EXTERNAL_INVALID,
                 TEST_EXTERNAL_VALID,
                 TEST_DATA_BUFFER,
-                TEST_LOG_LIVENESS
+                TEST_LOG_LIVENESS,
+                TEST_ASLR_PREACCESS_REPEAT
             };
             int passed = 0;
             int failed = 0;

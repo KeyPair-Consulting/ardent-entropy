@@ -502,8 +502,11 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
         ardent_get_core_param_bool(prov_ctx, ARDENT_PROV_PARAM_REQ_HARDWARE_SOURCE, 0);
     ctx->async_mode = 
         ardent_get_core_param_bool(prov_ctx, ARDENT_PROV_PARAM_SEED_ASYNC_MODE, 0);
-    if (ctx->async_mode)
+    if (ctx->async_mode) {
         ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "ARDENT starting in asynchronous mode (gather from worker threads through ringbuffers)");
+        ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "ARDENT has not yet implemented asynchronous mode; using synchronous fallback");
+        ctx->async_mode = 0;
+    }
     else
         ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "ARDENT starting in synchronous mode (block while gathering entropy)");
 

@@ -14,7 +14,7 @@
  * Author: Randall Steck
  * ***********************************************************************************************/
 /*
- * DEVLOPER'S NOTE:
+ * DEVELOPER'S NOTE:
  * There is a bizarre bug wherein the call to the new_fn of the first sink causes a SEGFAULT.
  * This happens because of ASLR (Address Space Layout Randomization).  This was determined because 
  * the code will SEGFAULT when run from the console, but will compelete normally when run under GDB.  
@@ -165,6 +165,23 @@ int ardent_handle_aslr_preaccess(void)
 	FILE *devnull;
 	int preaccess_failed = 0;
 
+	/*
+	 * ASLR workaround invariant:
+	 * The dummy sink is intentionally not a caller-visible sink. It exists
+	 * only to preserve the startup pointer-preaccess workaround documented
+	 * above. Keep its callback table complete and unchanged; every real sink
+	 * pointer must also be valid before preaccess output is attempted.
+	 */
+	if (!sink_dummy.new_fn || !sink_dummy.free_fn || !sink_dummy.name_fn ||
+		!sink_dummy.level_fn || !sink_dummy.write_fn || !sink_dummy.write_data_fn)
+		return 0;
+	if (!sink_syslog.new_fn || !sink_stderr.new_fn)
+		return 0;
+#ifndef ARDENT_DISABLE_EXTERNAL
+	if (!sink_extern.new_fn)
+		return 0;
+#endif
+
 	// BUGFIX: Pre-access the sink pointers to avoid bizarre SEGFAULT with ASLR relocation
 #ifdef _WIN32
 	devnull = fopen("NUL", "w");
@@ -174,9 +191,20 @@ int ardent_handle_aslr_preaccess(void)
 	if (!devnull)
 		return 0;
 
-	if (fprintf(devnull, "DUMMY : %p : %p\n", (void *)&sink_dummy,
-			(void *)sink_dummy.new_fn) < 0)
-		preaccess_failed = 1;
+	/*
+	 * Preserve observable pointer accesses. The volatile local addresses force
+	 * the callback tables and constructors to remain externally visible to the
+	 * startup workaround rather than allowing a compiler to optimize them away.
+	 */
+	{
+		volatile const void *dummy_table = (const void *)&sink_dummy;
+		volatile const void *dummy_constructor = (const void *)sink_dummy.new_fn;
+		if (!dummy_table || !dummy_constructor)
+			preaccess_failed = 1;
+		if (fprintf(devnull, "DUMMY : %p : %p\n", (void *)dummy_table,
+				(void *)dummy_constructor) < 0)
+			preaccess_failed = 1;
+	}
 	if (fprintf(devnull, "SYSLOG: %p : %p\n", (void *)&sink_syslog,
 			(void *)sink_syslog.new_fn) < 0)
 		preaccess_failed = 1;

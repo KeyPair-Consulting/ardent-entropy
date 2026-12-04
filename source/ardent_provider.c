@@ -62,7 +62,7 @@
  * ***********************************************************************************************/
 // Top-level identification
 #define ARDENT_PROVIDER_MODULE_NAME "ARDent Entropy Provider for OpenSSL"
-#define ARDENT_PROVIDER_VERSION_STR "0.8.9-dev"
+#define ARDENT_PROVIDER_VERSION_STR "0.8.10-dev"
 #define ARDENT_PROVIDER_BUILDINFO_STR "ARDENT_" ARDENT_PROVIDER_VERSION_STR
 
 #define MODULE_NAME "ARDENT-PROV"
