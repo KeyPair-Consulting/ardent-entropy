@@ -7,6 +7,8 @@
 #include "ardent/ardent.h"
 #include "ardent/ardent_seed_stub.h"
 
+#define TEST_SUPPORT_EXIT_SKIPPED 77
+
 static void print_usage(const char *program)
 {
     printf("ARDent External Seed-Source Contract Test Application\n");
@@ -292,6 +294,10 @@ int main(int argc, char **argv)
 
             if (++i >= (unsigned int)argc)
                 return 1;
+#ifdef ARDENT_DISABLE_EXTERNAL
+            printf("SKIPPED: external seed-source contract test requires runtime external loading\n");
+            return TEST_SUPPORT_EXIT_SKIPPED;
+#endif
             if (strcmp(argv[i], "function-slots") == 0)
                 result = test_function_slots(library);
             else if (strcmp(argv[i], "counter-source") == 0)
@@ -324,6 +330,10 @@ int main(int argc, char **argv)
             int passed = 0;
             int failed = 0;
 
+#ifdef ARDENT_DISABLE_EXTERNAL
+            printf("SKIPPED: external seed-source contract tests require runtime external loading\n");
+            return TEST_SUPPORT_EXIT_SKIPPED;
+#endif
             if (strcmp(argv[i], "--group") == 0) {
                 if (++i >= (unsigned int)argc)
                     return 1;

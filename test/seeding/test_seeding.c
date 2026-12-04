@@ -634,6 +634,19 @@ static int test_fixture_stuck(void)
 
 static int run_test(const char *name)
 {
+#ifdef ARDENT_DISABLE_EXTERNAL
+    if (strcmp(name, TEST_EXTERNAL_COUNTER) == 0
+        || strcmp(name, TEST_MIXED_EXTERNAL_RDSEED) == 0
+        || strcmp(name, TEST_MIXED_EXTERNAL_OSRAND) == 0
+        || strcmp(name, TEST_FIXTURE_FAIL_NEW) == 0
+        || strcmp(name, TEST_FIXTURE_FAIL_GATHER) == 0
+        || strcmp(name, TEST_FIXTURE_FATAL) == 0
+        || strcmp(name, TEST_FIXTURE_SHORT_READ) == 0
+        || strcmp(name, TEST_FIXTURE_STUCK) == 0) {
+        printf("SKIPPED: %s requires runtime external loading (external=OFF)\n", name);
+        return TEST_SUPPORT_EXIT_SKIPPED;
+    }
+#endif
     if (strcmp(name, TEST_RBG2) == 0)
         return test_rbg2();
     if (strcmp(name, TEST_RBG3) == 0)
@@ -692,6 +705,19 @@ static int run_test(const char *name)
         return test_fixture_stuck();
 
     fprintf(stderr, "Unknown seeding test: %s\n", name);
+    #ifdef ARDENT_DISABLE_EXTERNAL
+    if (strcmp(name, TEST_EXTERNAL_COUNTER) == 0
+        || strcmp(name, TEST_MIXED_EXTERNAL_RDSEED) == 0
+        || strcmp(name, TEST_MIXED_EXTERNAL_OSRAND) == 0
+        || strcmp(name, TEST_FIXTURE_FAIL_NEW) == 0
+        || strcmp(name, TEST_FIXTURE_FAIL_GATHER) == 0
+        || strcmp(name, TEST_FIXTURE_FATAL) == 0
+        || strcmp(name, TEST_FIXTURE_SHORT_READ) == 0
+        || strcmp(name, TEST_FIXTURE_STUCK) == 0) {
+        printf("SKIPPED: %s requires runtime external loading (external=OFF)\n", name);
+        return TEST_SUPPORT_EXIT_SKIPPED;
+    }
+    #endif
     print_list();
     return 0;
 }

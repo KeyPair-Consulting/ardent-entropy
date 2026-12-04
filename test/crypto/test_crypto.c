@@ -575,6 +575,10 @@ end:
 
 static int test_provider_name_boundary(void)
 {
+#ifdef ARDENT_DISABLE_EXTERNAL
+    printf("SKIPPED: provider-name-fetch-boundary requires runtime external loading (external=OFF)\n");
+    return TEST_SUPPORT_EXIT_SKIPPED;
+#endif
     TEST_SUPPORT_CONTEXT context;
     EVP_MD *digest = NULL;
     EVP_RAND *rand = NULL;

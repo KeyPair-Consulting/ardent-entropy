@@ -14,15 +14,13 @@ to be fully compliant with SP 800-90C and has a variety of notable features:
 8) Extensible through OS file system (e.g. "/dev/random" or "/dev/acme-hwrand")
 9) Extensible through 3rd party shared libraries (provided API and example)
 
-This project began as the KeyPair Management Provider (KPMP), part of the KeyPair FIPS Provider Plus (KPFP+) solution.
+This project began as the KeyPair Management Provider (KPMP), part of the KeyPair FIPS Provider Plus (KPFP+) solution.  When it was split into an independent project, it was dubbed the KeyPair Entropy Provider (KPEP).  Now, at public release, it has finally coalesced around its own identity... ARDent.
 
 ## STATUS
 
 This project/branch is under active development and is on-track for a Release Candidate (RC1).  To be clear, this is very much a **work in progress**.  If you've found your way here, it's because you've been given early access to the work.
 
 In the current form, it is a fully working provider and entropy source, and all of the nine (9) stated features above are implemented and working.  There is a TODO.md file in the root of the project that describes the roadmap to RC1.
-
-For CMake test configuration and CTest usage, see [BUILD-TESTING.md](BUILD-TESTING.md).
 
 The current timeline is to release RC1 by Dec 31, 2026. Release of 1.0.0 will follow the release of the stable OpenSSL 4.x version intended for FIPS 140-3 validation.
 
@@ -122,6 +120,10 @@ The important products of the build process are:
   - `ardent_rand`, to generate random numbers in several different ways
   - `ardent_utility`, to interact with OpenSSL providers
   - `ardent_debug`, to interact with the ARDent debugging subsystem
+
+## BUILD TESTING
+
+ARDent includes an extensive automated test suite covering provider lifecycle, logging, cryptographic interoperability, entropy-source configuration and failure handling, DRBG behavior, integrity checks, runtime configuration, and thread synchronization. Tests are built with CMake and run through CTest, with individual test applications available for focused diagnostics. See [BUILD-TESTING.md](BUILD-TESTING.md) for build requirements, configuration options, and test commands.
 
 ## INSTALLING
 
