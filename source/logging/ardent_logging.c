@@ -115,6 +115,7 @@ static ARDENT_RESULT ardent_log_add_sink(ARDENT_LOGGING_CTX *ctx,
 	return ARDENT_R_SUCCESS;
 }
 
+EXPORT_VISIBILITY_DEFAULT
 LogLevel read_log_level_string(const char *level)
 {
 	if (level) {
@@ -378,6 +379,7 @@ static ARDENT_RESULT load_params(void *prov_ctx,
  * ************************************************************************************************
  * ***********************************************************************************************/
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_get_sinks_descs(ARDENT_LOGGING_CTX *ctx, char *buffer)
 {
 	size_t idx, used = 0;

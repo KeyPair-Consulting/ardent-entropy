@@ -38,7 +38,9 @@
  * ***********************************************************************************************/
 
 // Globally available enable flag
+EXPORT_VISIBILITY_HIDDEN
 int ardent_profile_enabled = 0;
+EXPORT_VISIBILITY_HIDDEN
 int ardent_profile_each_sample = 0;
 static int ardent_profile_format_csv = 0;
 
@@ -67,6 +69,7 @@ static const char profile_header[] =
 static const char profile_csv_header[] =
     "Type,Source,Size (B),Last (us),Mean (us),Window (us),Min (us),Max (us),Count\n";
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_profile_init(const ARDENT_DEBUG_PROFILE_CONFIG *config)
 {
     // Reset all values to their initial state before initializing the profile
@@ -97,11 +100,13 @@ void ardent_profile_init(const ARDENT_DEBUG_PROFILE_CONFIG *config)
 
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ardent_profile_fini(void)
 {
     ardent_profile_close_stream();
 }
 
+EXPORT_VISIBILITY_HIDDEN
 uint32_t seed_stub_profile_now_us(void)
 {
     return (uint32_t)ardent_debug_monotonic_us();
@@ -129,6 +134,7 @@ static void ardent_profile_write_line(const char *label, const SEED_STUB_INFO *i
     ardent_debug_sink_write(profile_sink, line, 1);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void seed_stub_profile_update(SEED_STUB_INFO *info, uint32_t last_us, uint32_t last_sz)
 {
     if (!info)

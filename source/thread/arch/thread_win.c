@@ -8,6 +8,7 @@
  */
 
 #include <internal/thread_arch.h>
+#include "ardent/ardent.h"
 
 #if defined(OPENSSL_THREADS_WINNT)
 #include <process.h>
@@ -32,6 +33,7 @@ static unsigned __stdcall thread_start_thunk(LPVOID vthread)
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_spawn(CRYPTO_THREAD *thread)
 {
     HANDLE *handle;
@@ -53,6 +55,7 @@ fail:
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_perform_join(CRYPTO_THREAD *thread, CRYPTO_THREAD_RETVAL *retval)
 {
     DWORD thread_retval;
@@ -83,17 +86,20 @@ int ossl_crypto_thread_native_perform_join(CRYPTO_THREAD *thread, CRYPTO_THREAD_
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_exit(void)
 {
     _endthreadex(0);
     return 1;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_thread_native_is_self(CRYPTO_THREAD *thread)
 {
     return thread->thread_id == GetCurrentThreadId();
 }
 
+EXPORT_VISIBILITY_HIDDEN
 CRYPTO_MUTEX *ossl_crypto_mutex_new(void)
 {
     CRITICAL_SECTION *mutex;
@@ -104,6 +110,7 @@ CRYPTO_MUTEX *ossl_crypto_mutex_new(void)
     return (CRYPTO_MUTEX *)mutex;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_mutex_lock(CRYPTO_MUTEX *mutex)
 {
     CRITICAL_SECTION *mutex_p;
@@ -112,6 +119,7 @@ void ossl_crypto_mutex_lock(CRYPTO_MUTEX *mutex)
     EnterCriticalSection(mutex_p);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 int ossl_crypto_mutex_try_lock(CRYPTO_MUTEX *mutex)
 {
     CRITICAL_SECTION *mutex_p;
@@ -123,6 +131,7 @@ int ossl_crypto_mutex_try_lock(CRYPTO_MUTEX *mutex)
     return 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_mutex_unlock(CRYPTO_MUTEX *mutex)
 {
     CRITICAL_SECTION *mutex_p;
@@ -131,6 +140,7 @@ void ossl_crypto_mutex_unlock(CRYPTO_MUTEX *mutex)
     LeaveCriticalSection(mutex_p);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_mutex_free(CRYPTO_MUTEX **mutex)
 {
     CRITICAL_SECTION **mutex_p;
@@ -297,6 +307,7 @@ typedef struct legacy_condvar_st {
     int closed; /* Is closed? */
 } LEGACY_CONDVAR;
 
+EXPORT_VISIBILITY_HIDDEN
 CRYPTO_CONDVAR *ossl_crypto_condvar_new(void)
 {
     LEGACY_CONDVAR *cv;
@@ -330,6 +341,7 @@ CRYPTO_CONDVAR *ossl_crypto_condvar_new(void)
     return (CRYPTO_CONDVAR *)cv;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_free(CRYPTO_CONDVAR **cv_p)
 {
     if (*cv_p != NULL) {
@@ -354,6 +366,7 @@ static uint32_t obj_wait(HANDLE h, OSSL_TIME deadline)
     return WaitForSingleObject(h, timeout);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_wait_timeout(CRYPTO_CONDVAR *cv_, CRYPTO_MUTEX *ext_m,
     OSSL_TIME deadline)
 {
@@ -481,11 +494,13 @@ void ossl_crypto_condvar_wait_timeout(CRYPTO_CONDVAR *cv_, CRYPTO_MUTEX *ext_m,
     ossl_crypto_mutex_lock(ext_m);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_wait(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *ext_m)
 {
     ossl_crypto_condvar_wait_timeout(cv, ext_m, ossl_time_infinite());
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_broadcast(CRYPTO_CONDVAR *cv_)
 {
     LEGACY_CONDVAR *cv = (LEGACY_CONDVAR *)cv_;
@@ -507,6 +522,7 @@ void ossl_crypto_condvar_broadcast(CRYPTO_CONDVAR *cv_)
     ReleaseSemaphore(cv->sema, num_wake, NULL);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_signal(CRYPTO_CONDVAR *cv_)
 {
     LEGACY_CONDVAR *cv = (LEGACY_CONDVAR *)cv_;
@@ -531,6 +547,7 @@ void ossl_crypto_condvar_signal(CRYPTO_CONDVAR *cv_)
 
 #else
 
+EXPORT_VISIBILITY_HIDDEN
 CRYPTO_CONDVAR *ossl_crypto_condvar_new(void)
 {
     CONDITION_VARIABLE *cv_p;
@@ -541,6 +558,7 @@ CRYPTO_CONDVAR *ossl_crypto_condvar_new(void)
     return (CRYPTO_CONDVAR *)cv_p;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_wait(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex)
 {
     CONDITION_VARIABLE *cv_p;
@@ -551,6 +569,7 @@ void ossl_crypto_condvar_wait(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex)
     SleepConditionVariableCS(cv_p, mutex_p, INFINITE);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_wait_timeout(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex,
     OSSL_TIME deadline)
 {
@@ -564,6 +583,7 @@ void ossl_crypto_condvar_wait_timeout(CRYPTO_CONDVAR *cv, CRYPTO_MUTEX *mutex,
     SleepConditionVariableCS(cv_p, mutex_p, timeout);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ossl_crypto_condvar_broadcast(CRYPTO_CONDVAR *cv)
 {
     CONDITION_VARIABLE *cv_p;

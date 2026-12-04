@@ -49,11 +49,13 @@ typedef struct ring_split_st {
  * ***********************************************************************************************
  * ***********************************************************************************************/
 
+EXPORT_VISIBILITY_HIDDEN
 size_t ring_count(const RING_CTX *ring) 
 {
     return ring->count;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 size_t ring_space(const RING_CTX *ring)
 {
     return ring->capacity - ring_count(ring);
@@ -139,6 +141,7 @@ static inline void ring_verify(const RING_CTX *ring)
  * ***********************************************************************************************
  * ***********************************************************************************************/
 
+EXPORT_VISIBILITY_HIDDEN
 void ring_free(RING_CTX *ring) 
 {
     if (!ring)
@@ -148,6 +151,7 @@ void ring_free(RING_CTX *ring)
     ardent_free(ring);
 }
 
+EXPORT_VISIBILITY_HIDDEN
 ARDENT_RESULT ring_new(RING_CTX **ctx, size_t capacity)
 {
     RING_CTX *ring;
@@ -176,6 +180,7 @@ ARDENT_RESULT ring_new(RING_CTX **ctx, size_t capacity)
     return ARDENT_R_SUCCESS;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 void ring_flush(RING_CTX *ring)
 {
     if (!ring)
@@ -188,6 +193,7 @@ void ring_flush(RING_CTX *ring)
     ring->count = 0;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 ARDENT_RESULT ring_enqueue(RING_CTX *ring,
                          const uint8_t *restrict src,
                          size_t len)
@@ -214,6 +220,7 @@ ARDENT_RESULT ring_enqueue(RING_CTX *ring,
     return ARDENT_R_SUCCESS;
 }
 
+EXPORT_VISIBILITY_HIDDEN
 ARDENT_RESULT ring_dequeue(RING_CTX *ring,
                          uint8_t *restrict dst,
                          size_t len)

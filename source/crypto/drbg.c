@@ -72,11 +72,7 @@ static void print_bytes(const uint8_t *buf, const uint32_t len, const uint32_t i
  * ************************************************************************************************
  * ***********************************************************************************************/
 
-#ifdef FIPS_ACVP
-EXPORT_VISIBILITY_DEFAULT
-#else
 EXPORT_VISIBILITY_HIDDEN
-#endif
 void* drbg_new(void *vctx, ARDENT_LOGGING_CTX *logging,
 			   RBG_ENTROPY_MODE on_demand, ARDENT_RESULT *errnum)
 {
@@ -116,11 +112,7 @@ void* drbg_new(void *vctx, ARDENT_LOGGING_CTX *logging,
 	return ctx;
 }
 
-#ifdef FIPS_ACVP
-EXPORT_VISIBILITY_DEFAULT
-#else
 EXPORT_VISIBILITY_HIDDEN
-#endif
 void drbg_free(ARDENT_DRBG_CTX* ctx) 
 {
 	if (ardent_trace_seed_enabled) {
@@ -202,11 +194,7 @@ ARDENT_RESULT hash_df(ARDENT_DRBG_CTX* ctx,
  * ************************************************************************************************
  * ***********************************************************************************************/
 
-#ifdef FIPS_ACVP
-EXPORT_VISIBILITY_DEFAULT
-#else
 EXPORT_VISIBILITY_HIDDEN
-#endif
 ARDENT_RESULT drbg_instantiate_ex(ARDENT_DRBG_CTX* ctx, int strength_bits,
     							const uint8_t* entropy, uint32_t entropy_len, 
     							const uint8_t* nonce, uint32_t nonce_len, 
@@ -322,11 +310,7 @@ ARDENT_RESULT drbg_instantiate_ex(ARDENT_DRBG_CTX* ctx, int strength_bits,
 	return rv;  
 }
 
-#ifdef FIPS_ACVP
-EXPORT_VISIBILITY_DEFAULT
-#else
 EXPORT_VISIBILITY_HIDDEN
-#endif
 void drbg_uninstantiate(ARDENT_DRBG_CTX* ctx)
 {
 	if (ardent_trace_seed_enabled) {
@@ -341,11 +325,7 @@ void drbg_uninstantiate(ARDENT_DRBG_CTX* ctx)
 	}
 }
 
-#ifdef FIPS_ACVP
-EXPORT_VISIBILITY_DEFAULT
-#else
 EXPORT_VISIBILITY_HIDDEN
-#endif
 int  drbg_verify_zeroization(ARDENT_DRBG_CTX* ctx)
 {
 	size_t i;
@@ -576,11 +556,7 @@ ARDENT_RESULT hash_gen(ARDENT_DRBG_CTX* ctx, uint8_t *rand, uint32_t rand_len)
 	return ARDENT_R_SUCCESS;
 }
 
-#ifdef FIPS_ACVP
-EXPORT_VISIBILITY_DEFAULT
-#else
 EXPORT_VISIBILITY_HIDDEN
-#endif
 ARDENT_RESULT drbg_generate_ex(ARDENT_DRBG_CTX* ctx, 
 	                       	 uint8_t *rand, uint32_t rand_len,
 							 const uint8_t *entropy, size_t entropy_len,
