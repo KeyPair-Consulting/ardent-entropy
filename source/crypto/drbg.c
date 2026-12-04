@@ -43,8 +43,9 @@ struct ardent_drbg_ctx_st {
 	RBG_ENTROPY_MODE entropy_mode;
 
 	// External Contexts
-	SHA2_CTX         *hash_ctx;
-	SEED_CONTROL_CTX *seed_ctx;
+	ARDENT_LOGGING_CTX *logging; // Borrowed from the provider
+	SHA2_CTX           *hash_ctx;
+	SEED_CONTROL_CTX   *seed_ctx;
 
 	// Internal State
 	uint8_t V[SEED_BYTE_LENGTH];
@@ -76,7 +77,8 @@ EXPORT_VISIBILITY_DEFAULT
 #else
 EXPORT_VISIBILITY_HIDDEN
 #endif
-void* drbg_new(void *vctx, RBG_ENTROPY_MODE on_demand, ARDENT_RESULT *errnum) 
+void* drbg_new(void *vctx, ARDENT_LOGGING_CTX *logging,
+			   RBG_ENTROPY_MODE on_demand, ARDENT_RESULT *errnum)
 {
 	ARDENT_DRBG_CTX* ctx = NULL;
 
@@ -87,15 +89,16 @@ void* drbg_new(void *vctx, RBG_ENTROPY_MODE on_demand, ARDENT_RESULT *errnum)
 	// Allocate for DRBG context
 	ctx = (ARDENT_DRBG_CTX*) ardent_zalloc(sizeof(ARDENT_DRBG_CTX));
 	if (!ctx) {
-		LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_MALLOC_FAIL);
+		LOG_ARDENT_ERROR(logging, MODULE_NAME, ARDENT_R_MALLOC_FAIL);
 		if (errnum) *errnum = ARDENT_R_MALLOC_FAIL;
 		return NULL;
 	}
 
 	// Allocate for the SHA Context
+	ctx->logging = logging;
 	ctx->hash_ctx = sha2_ctx_new();
 	if (!ctx->hash_ctx) {
-		LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_INTERNAL_HASH_FAIL);
+		LOG_ARDENT_ERROR(logging, MODULE_NAME, ARDENT_R_INTERNAL_HASH_FAIL);
 		if (errnum) *errnum = ARDENT_R_INTERNAL_HASH_FAIL;
 		ardent_free(ctx);  // Nothing to zeroize
 		return NULL;
@@ -690,14 +693,12 @@ ARDENT_RESULT drbg_instantiate(ARDENT_DRBG_CTX* ctx, int strength_bits, const ui
 		rv = seed_control_gather(ctx->seed_ctx, &entropy, &ent_len, ARDENT_SECURITY_STRENGTH_BITS, 1); // Validated
 		if (rv) {
 			// Logged in seed_control.c with better context
-			//LOG_ARDENT_ERROR(MODULE_NAME, rv);
 			break;
 		}
 		// Gather Nonce; STRENGTH_BITS/2 (see SP 800-90Ar1 section 8.6.7)
 		rv = seed_control_gather(ctx->seed_ctx, &nonce, &nonce_len, ARDENT_SECURITY_STRENGTH_BITS/2, 1); // Validated
 		if (rv) {
 			// Logged in seed_control.c with better context
-			//LOG_ARDENT_ERROR(MODULE_NAME, rv);
 			break;
 		}
 		// Call the instantiate function
@@ -767,7 +768,7 @@ ARDENT_RESULT drbg_generate(ARDENT_DRBG_CTX* ctx, uint8_t *rand, uint32_t rand_l
 		{
 			const char* debug = getenv(ENV_OPTEST_RBG2_GATHER);
 			if (debug) {
-				LOG_SIMPLE_ERROR(MODULE_NAME, "DRBG-RBG2 insufficient entropy (optest)");
+				LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "DRBG-RBG2 insufficient entropy (optest)");
 				ardent_cleanse(entropy, ent_len); // Free also
 				entropy = NULL;
 				ent_len = 0;
@@ -778,18 +779,18 @@ ARDENT_RESULT drbg_generate(ARDENT_DRBG_CTX* ctx, uint8_t *rand, uint32_t rand_l
 
 		if (rv) {
 			if (ctx->entropy_mode == ENTROPY_MODE_RBG3) {
-				LOG_ARDENT_ERROR(MODULE_NAME, rv); // Log real error
+				LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv); // Log real error
 				rv = ARDENT_R_SEED_INSUFFICIENT_ENTROPY;
 				break;
 			}
 			if (rv != ARDENT_R_SEED_INSUFFICIENT_ENTROPY) {
-				LOG_ARDENT_ERROR(MODULE_NAME, rv);
+				LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
 				break;
 			}
 
 			rbg2_no_reseed = 1;
 			if (ctx->reseed_counter + rand_len > RBG2_RESEED_MAX_BYTES) {
-				LOG_SIMPLE_ERROR(MODULE_NAME, "RBG2 reseed required");
+				LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "RBG2 reseed required");
 				rv = ARDENT_R_SEED_INSUFFICIENT_ENTROPY;
 				break;
 			}
@@ -812,7 +813,7 @@ ARDENT_RESULT drbg_generate(ARDENT_DRBG_CTX* ctx, uint8_t *rand, uint32_t rand_l
 			                    entropy, ent_len,
 								addl, addl_len);
 		if (rv) {
-			LOG_ARDENT_ERROR(MODULE_NAME, rv);
+			LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
 			break;
 		}
 

@@ -1,200 +1,181 @@
-# Static Analysis Report — `source/logging`
+# Static Analysis Report — Logging Refactor Resolution Notes
 
-**Status:** Deferred; no subsystem fixes are in progress.
-**Scope:** Only `/home/dev/code/KeyPair/ardent/source/logging`.
-**Build/lint result:** VS Code diagnostic scan found no errors in `source/logging`.
+**Status:** Provider-owned logging context refactor implemented; pending user
+inspection and approval. Historical singleton findings below are superseded by
+current source, not runtime-validated closure claims.
+**Scope:** Logging implementation and documented provider ownership/API
+integration. No new cross-subsystem analysis was started.
+**Verification:** Source and current changes inspected for this documentation
+update. No build, test, or diagnostic scan was performed. The previous report's
+diagnostic result applies only to its earlier source snapshot.
 
-## Deferred Findings
+## Current lifecycle and contract
+
+- [source/ardent_provider.c](../source/ardent_provider.c) owns
+  `ARDENT_LOGGING_CTX`. Immediately after loading core functions it creates an
+  early provider shell, calls `ardent_logging_new()`, and gives self-test state
+  a borrowed pointer. This precedes BIO/library-context setup and self-tests.
+  Teardown stops dependent users, emits the final provider message, then calls
+  `ardent_logging_free()`; the logger is not a process-global singleton.
+- [source/logging/ardent_logging.c](../source/logging/ardent_logging.c) creates
+  the mutex eagerly. Registration is private to construction of an unpublished
+  context. Configuration and the published sink set remain immutable; logging
+  reads the OpenSSL core configuration file only, with no logging environment
+  overrides or prestart target.
+- Every requested sink is attempted before the single final sink-startup check
+  `any_requested && !any_started`. That condition fails construction; no
+  requested sinks is valid. Some failures are tolerated if another sink starts.
+  Allocation, mutex, configuration lookup, and pointer-preaccess failures can
+  also fail construction independently. Failed construction calls logger free.
+- `ardent_log()`, `ardent_log_data()`, and `ardent_get_sinks_descs()` take an
+  explicit logger context. NULL/sinkless logging is a no-op. Writes and
+  descriptions use its mutex; every text sink receives a fresh `va_list`.
+  Callers must stop all logging users before free; the mutex does not make stale
+  borrowed pointers safe. Same-logger callback recursion is outside the contract.
+- [include/ardent/ardent.h](../include/ardent/ardent.h) defines the breaking
+  external logger `SINK_FUNCTIONS` ABI: `new_fn(prov_ctx)` returns an instance,
+  `free_fn(sink_ctx)` destroys it, and all metadata/text/binary callbacks receive
+  that instance. External logger binaries must be updated and rebuilt. See the
+  updated instance-based example in
+  [example/external_logging/external_logging.c](../example/external_logging/external_logging.c).
+- Internal seeding/controller/async and DRBG constructors borrow the logger.
+  Built-in entropy stub contexts cache it via `ardent_provider_get_logging()`
+  in private state, preserving the external entropy `STUB_FUNCTIONS` signature
+  and shared metadata ABI. See [SEEDING.md](../SEEDING.md).
+- The parent updated the
+  [external entropy example](../example/external_entropy/external_entropy.c)
+  to pass a NULL logger because the unchanged external entropy ABI provides
+  neither a borrowed logger argument nor logger access. Those example logging
+  calls are no-ops; the provider-side external wrapper retains and uses its
+  borrowed provider logger.
+- The dummy sink and sink-pointer preaccess ASLR workaround are explicitly
+  retained. They were neither removed nor tested during this update; the
+  historical workaround rationale is not a new validated ASLR conclusion.
+
+## Historical findings — current source resolution status
+
+Original numbering and severity identify the earlier findings, not a new
+severity analysis. Old line locations and singleton-era evidence are stale.
 
 ### 1. High — Logging mutex uses unsynchronized lazy initialization
 
-**Locations:**
-- `source/logging/ardent_logging.c:69-75`
-- `source/logging/ardent_logging.c:174-175`
+**Status:** Superseded by context-owned eager initialization.
 
-**Evidence:**
-`ardent_log_lock()` and `ardent_logging_init()` initialize `log_mutex` lazily without synchronization. `ardent_logging_fini()` does not free the mutex.
-
-**Risk:**
-Concurrent first use can create separate mutex instances, lose synchronization, or race on pointer assignment. A permanently retained mutex can also leave lifecycle cleanup incomplete.
-
-**Resume direction:**
-- Initialize `log_mutex` eagerly once during subsystem initialization, or use synchronized one-time initialization.
-- Free the mutex during finalized/shutdown lifecycle only after all logging users and sink operations stop.
-- Ensure every lock and unlock path is paired and the mutex cannot be replaced while in use.
+`ardent_logging_new()` creates the mutex before publishing the logger.
+`ardent_logging_free()` releases sinks under that mutex and then frees the mutex
+and context. The old lazy global mutex and init/fini lifecycle are gone. User
+inspection of dependent-user shutdown ordering remains pending.
 
 ### 2. High — Sink registration and shutdown are unsynchronized
 
-**Locations:**
-- `source/logging/ardent_logging.c:89-113`
-- `source/logging/ardent_logging.c:243-255`
-- `source/logging/ardent_logging.c:348-376`
+**Status:** Superseded by private construction and explicit owner lifetime.
 
-**Evidence:**
-`ardent_log_add_sink()` and `ardent_logging_fini()` mutate `sinks[]` directly. The logging mutex is used for writes, but it is not used by registration or finalization.
-
-**Risk:**
-Concurrent logging can observe sink registration/removal while pointers are changing, leading to inconsistent lifetime, use-after-free, or use-after-unload behavior.
-
-**Resume direction:**
-- Lock sink-table registration, mutation, finalization, and writes under one consistent synchronization mechanism.
-- Preserve sink lifetime until all active writes complete.
-- Define and test repeated init/fini behavior.
+`ardent_log_add_sink()` is static and only called while the logger is unpublished;
+there is no live registration/removal API. Free serializes sink release under the
+same mutex used for writes/descriptions. The provider must stop dependent users
+before free; no arbitrary concurrent destruction contract is claimed.
 
 ### 3. High — Sink description formatting is broken
 
-**Location:**
-- `source/logging/ardent_logging.c:260-269`
+**Status:** Source fix recorded; runtime validation pending.
 
-**Evidence:**
-`ardent_get_sink_descs()` calls `sprintf()` without an output buffer argument:
-
-```c
-sprintf("  Name: %-12s Lvl: %-12s\n",
-        sinks[idx].name,
-        get_log_level_string(...));
-```
-
-**Risk:**
-This is invalid function use and can cause a compiler diagnostic or undefined behavior depending on the declaration/signature and strict compilation settings.
-
-**Resume direction:**
-- Change the function to receive and validate a real buffer and size.
-- Produce bounded output with `snprintf()` and report required length or truncation.
-- Define whether the function appends or rewrites the complete description.
+`ardent_get_sinks_descs(ctx, buffer)` clears the caller's buffer and uses bounded
+`snprintf()` with remaining capacity, ending with a terminator. The caller must
+provide `ARDENT_MAX_SINK_DESC_LEN` bytes. The API rewrites descriptions; it does
+not return required length or a truncation status.
 
 ### 4. Medium — External sink contract is only partially validated
 
-**Locations:**
-- `source/logging/sink_extern.c:144-172`
-- `source/logging/sink_extern.c:221-226`
+**Status:** Required-callback validation implemented; ABI migration required.
 
-**Evidence:**
-The external library is represented by `SINK_FUNCTIONS`, but initialization and later access do not validate all of `ext_sink`'s required function pointers before calls.
-
-**Risk:**
-A malformed or incompatible shared object can crash during external-sink initialization or logging.
-
-**Resume direction:**
-- Validate `ext_sink != NULL` and every required function pointer before initialization or registration.
-- Check the external ABI/version if available.
-- Reject the sink cleanly on any missing contract element.
+[source/logging/sink_extern.c](../source/logging/sink_extern.c) checks loader and
+symbol lookup results and all six required callbacks before invoking `new_fn`.
+It copies the table and rejects a NULL instance. This is not version negotiation
+or a guarantee that an old binary with a different layout is compatible.
 
 ### 5. Medium — External sink shutdown and library lifetime are unsafe
 
-**Locations:**
-- `source/logging/sink_extern.c:134-139`
-- `source/logging/sink_extern.c:174-181`
-- `source/logging/sink_extern.c:221-226`
+**Status:** Instance-owned cleanup implemented; runtime validation pending.
 
-**Evidence:**
-`fini_log_extern()` calls `ext_sink->fini_fn()` without validating the external structure. It does not close `hnd` or clear `ext_sink`, `hnd`, or `filename` on shutdown.
-
-**Risk:**
-Shutdown can call a stale pointer or leave loaded-library state attached after finalization. A later logging or initialization call can observe stale values.
-
-**Resume direction:**
-- Serialize external-sink finalization against writes.
-- Validate required pointers and calls.
-- Close `hnd` only after the sink and all writes are gone.
-- Clear external sink state consistently on success and failure.
+The external wrapper owns its handle, copied callback table, external instance,
+and copied configuration strings. Cleanup calls external `free_fn` before
+`dlclose()`, then releases strings and wrapper state. Constructor error paths
+use the same cleanup. The legacy static handle/table/filename lifecycle is gone.
 
 ### 6. Medium — Binary sink formatting has integer and allocation-size risks
 
-**Locations:**
-- `source/logging/sink_stderr.c:101-143`
-- `source/logging/sink_syslog.c:95-137`
+**Status:** Historical length-derived hex allocation removed.
 
-**Evidence:**
-Both sinks calculate:
-
-```c
-idx = 14 + (bytes_len * 2);
-```
-
-and then add `module` and `label` lengths. `bytes_len * 2` can overflow `size_t`; the prefix and label can make the allocation insufficient or the arithmetic wrap.
-
-**Risk:**
-Small allocation or buffer overflow, process crash, corruption, or truncated binary output.
-
-**Resume direction:**
-- Check `bytes_len > (SIZE_MAX - fixed_prefix) / 2` and other arithmetic overflow.
-- Calculate required lengths with overflow-safe helpers.
-- Consider bounded streaming output rather than allocating a full hex string.
+[source/logging/sink_stderr.c](../source/logging/sink_stderr.c) and
+[source/logging/sink_syslog.c](../source/logging/sink_syslog.c) use a 68-byte hex
+buffer: up to 32 bytes in full, otherwise the first and last 16 bytes separated
+by an ellipsis. The final module/label prefix is allocated by `asprintf()` with
+failure checked. The old `bytes_len * 2` allocation estimate is no longer used.
+This records the source change, not tested boundary behavior.
 
 ### 7. Medium — Unchecked `sprintf()` can corrupt sink formatting
 
-**Locations:**
-- `source/logging/sink_stderr.c:118-140`
-- `source/logging/sink_syslog.c:112-134`
+**Status:** Historical variable-size allocation/offset evidence superseded.
 
-**Evidence:**
-The binary sinks use unchecked `sprintf()` to build fixed-size allocated buffers and derive later offsets from `strlen(msg)` or loop indexes. Bounds are not validated against the actual allocation size.
-
-**Risk:**
-Buffer overflow or truncation if module/label text or exact generated text differs from the allocated estimate.
-
-**Resume direction:**
-- Replace unchecked writes with `snprintf()` or a bounded output helper.
-- Track remaining buffer size rather than relying on `strlen()` after writes.
-- Add explicit overflow checks for each generated field.
+The sinks still use `sprintf()` for fixed-size hex fragments, but their loop
+bounds limit output to 32 bytes plus optional ellipsis within the 68-byte buffer.
+Prefix/label formatting uses `asprintf()` instead of estimated offsets into an
+allocation. No blanket claim that all `sprintf()` calls were removed, or runtime
+formatting validation occurred, is made.
 
 ### 8. Medium — Sink configuration globals are mutable and unsynchronized
 
-**Locations:**
-- `source/logging/sink_stderr.c:31,38-65`
-- `source/logging/sink_syslog.c:31,38-65`
-- `source/logging/sink_extern.c:47-60,64-97`
+**Status:** Replaced by immutable per-instance configuration.
 
-**Evidence:**
-Static `current_log_level`, external `filepath`, `functions`, and external level variables are modified by parameter/environment loading while sink getters/writers may read them.
-
-**Risk:**
-Data races and inconsistent configuration snapshots during reload or repeated initialization.
-
-**Resume direction:**
-- Serialize configuration reload with sink reads/writes.
-- Use immutable snapshot replacement where practical.
-- Reset state explicitly and consistently during init/fini.
+Levels and external filepath/symbol data belong to sink instances. Core file
+parameters are read during construction; external strings are copied into owned
+storage. Logging has no environment override or live configuration reload path.
+Independent logger construction does not mutate another logger's sink settings.
 
 ### 9. Low — Activation flags remain stale across repeated initialization
 
-**Locations:**
-- `source/logging/ardent_logging.c:279-330`
+**Status:** Superseded by fresh constructor-local activation state.
 
-**Evidence:**
-`activate_syslog`, `activate_stderr`, and `activate_extern` are not reset before a repeated parameter/environment load.
-
-**Risk:**
-Later initialization can keep or change activation state based on stale values, especially when provider parameters or environment variables omit a previously set option.
-
-**Resume direction:**
-- Reset activation flags to a known default at the beginning of each configuration load.
-- Re-evaluate activation precedence across environment and provider configuration.
-- Test repeated init/reload paths.
+Each `ardent_logging_new()` starts all activation flags at zero and loads core
+parameters for that construction. Omitted options cannot inherit another
+logger's activation flags. There is no repeated global init/reload operation.
 
 ### 10. Low — Partial logging initialization leaves sinks active
 
-**Locations:**
-- `source/logging/ardent_logging.c:204-236`
-- `source/logging/ardent_logging.c:243-255`
+**Status:** Explicit partial-success policy replaces historical ambiguity.
 
-**Evidence:**
-If one sink initializes and registers successfully and a later sink fails, `ardent_logging_init()` returns an error without explicitly finalizing or removing earlier registered sinks.
+Every requested sink is attempted. The final check fails only when some were
+requested and none started; a successful sink is retained when another fails.
+No requested sinks produces a valid sinkless context. Any constructor failure
+frees the unpublished context. Startup failures still produce diagnostics and
+OpenSSL error-queue entries even when partial success is accepted.
 
-**Risk:**
-A failed initialization may leave a partially configured logging subsystem and resources that remain active or duplicate on retry.
+## Contextless error and indicator paths
 
-**Resume direction:**
-- Roll back already initialized sinks on init failure.
-- Make initialization atomic: commit registrations only after all required sinks succeed, or document partial success behavior.
-- Ensure repeated initialization cannot duplicate sink entries.
+- [source/ardent_error.c](../source/ardent_error.c):
+  `ardent_get_reason_string()` has no logging side effect, including for
+  out-of-range reasons.
+- **Implemented by source inspection; runtime unvalidated:** The parent updated
+  contextless SHA2/SHA3 `get_params` callbacks to report parameter-setting errors
+  through `ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, ...)`
+  on the OpenSSL error queue, not a logger.
+  [source/crypto/sha2.c](../source/crypto/sha2.c) and
+  [source/crypto/sha3_jent_wrapper.c](../source/crypto/sha3_jent_wrapper.c)
+  contain no legacy logger calls in their parameter getters. No C source was
+  changed in this documentation-only task.
 
-## Resume Checklist
+## Inspection and approval pending
 
-1. Re-read the current contents of `source/logging/` before editing.
-2. Re-run VS Code diagnostics and the relevant build/test targets.
-3. Recheck every finding against any changes made after this report.
-4. Review synchronization and lifecycle in a complete init/write/fini sequence before proposing fixes.
-5. Investigate external-sink ABI and shared-object cleanup only if explicitly directed.
-6. Do not modify code unless a specific issue is subsequently assigned for implementation.
+**Existing shutdown prerequisite to inspect:** `async_seed_free()` still ignores
+the native thread-join return value. The normal joined-worker path stops users
+before logger destruction, but join-failure handling remains a separate seeding
+lifecycle issue. This refactor does not change that shutdown contract.
+
+1. User inspection/approval of provider ownership, borrowed-pointer shutdown
+   ordering, immutable configuration, and partial sink-startup policy.
+2. User inspection of external logger ABI migration and shared-library cleanup.
+3. Retain the dummy sink and pointer-preaccess workaround. No builds, tests,
+   diagnostic scans, or workaround testing were performed for this update.
+4. Cross-subsystem interaction analysis remains deferred; lifecycle references
+   only were updated in
+  [Static_Report_for_Cross_Subsystem.md](Static_Report_for_Cross_Subsystem.md).

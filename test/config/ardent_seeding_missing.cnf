@@ -1,0 +1,16 @@
+[ardent_sect]
+activate = 1
+.include @ARDENT_MODULE_MAC@
+seed = seed_sect
+seed.perso = "ARDent missing source section test"
+seed.rbg-entropy-mode = RBG2
+
+[seed_sect]
+rdseed = missing_rdseed_sect
+
+[missing_rdseed_sect]
+activate = 1
+validated = ETEST
+hardware-source = 1
+block-size = 0
+block-count = 0

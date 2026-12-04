@@ -1,0 +1,13 @@
+openssl_conf = openssl_init
+config_diagnostics = 1
+.include @ARDENT_TEST_CONFIG_DIR@/ardent_seeding_missing.cnf
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+ardent = ardent_sect
+default = default_sect
+
+[default_sect]
+activate = 1

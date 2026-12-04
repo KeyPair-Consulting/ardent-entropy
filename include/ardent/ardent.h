@@ -111,16 +111,21 @@ typedef enum {
 } LogLevel;
 #define LEVEL_IN_RANGE(lvl) (((lvl) >= LOG_LVL_FATAL) && ((lvl) <= LOG_LVL_DEBUG))
 
-typedef ARDENT_RESULT (*init_log_fn)       (void* prov_ctx);
-typedef void        (*fini_log_fn)       (void);
-typedef const char* (*get_name_fn)       (void);
-typedef LogLevel    (*get_level_fn)      (void);
-typedef void        (*write_log_fn)      (LogLevel level, const char* module, const char* fmt, va_list args);
-typedef void        (*write_log_data_fn) (LogLevel level, const char* module, const char* label, unsigned char *bytes, size_t bytes_len);
+// Provider-owned logger; callers borrow this pointer for the provider lifetime.
+typedef struct ardent_logging_ctx_st ARDENT_LOGGING_CTX;
+
+// Each sink owns an instance. Configuration is loaded once by new_fn from the core.
+// A failed new_fn must release partial resources and return NULL.
+typedef void*       (*new_log_fn)        (void* prov_ctx);
+typedef void        (*free_log_fn)       (void* sink_ctx);
+typedef const char* (*get_name_fn)        (void* sink_ctx);
+typedef LogLevel    (*get_level_fn)       (void* sink_ctx);
+typedef void        (*write_log_fn)       (void* sink_ctx, LogLevel level, const char* module, const char* fmt, va_list args);
+typedef void        (*write_log_data_fn)  (void* sink_ctx, LogLevel level, const char* module, const char* label, unsigned char *bytes, size_t bytes_len);
 
 typedef struct sink_function_st {
-    init_log_fn       init_fn;
-    fini_log_fn       fini_fn;
+    new_log_fn        new_fn;
+    free_log_fn       free_fn;
     get_name_fn       name_fn;
     get_level_fn      level_fn;
     write_log_fn      write_fn;
@@ -130,28 +135,25 @@ typedef struct sink_function_st {
 LogLevel    read_log_level_string(const char *level);
 const char*  get_log_level_string(LogLevel level);
 
-// Add a new sink to the logging subsystem
-ARDENT_RESULT ardent_log_add_sink(const SINK_FUNCTIONS *funcs);
-
-// Get a "pretty" string description of each loaded sink, one-per-line; 
-// Write to the provided (pre-zeroized) buffer of length 1024
+// Rewrite sink descriptions, one per line, into a buffer of ARDENT_MAX_SINK_DESC_LEN
+// bytes. The buffer need not be pre-zeroized.
 #define ARDENT_MAX_SINK_DESC_LEN 1024
-void ardent_get_sinks_descs(char *buffer);
+void ardent_get_sinks_descs(ARDENT_LOGGING_CTX *ctx, char *buffer);
 
-// Write a log entry to all active sinks
-void ardent_log(LogLevel level, const char* module, const char *fmt, ...);
+// Write a log entry to all active sinks. NULL or sinkless contexts are no-ops.
+void ardent_log(ARDENT_LOGGING_CTX *ctx, LogLevel level, const char* module, const char *fmt, ...);
 
-void ardent_log_data(LogLevel level, const char* module, const char* label, 
+void ardent_log_data(ARDENT_LOGGING_CTX *ctx, LogLevel level, const char* module, const char* label, 
                     unsigned char *bytes, size_t bytes_len);
 
-#define LOG_ARDENT_ERROR(module, errnum) \
-    ardent_log(LOG_LVL_ERR, (module), "[%s:%d] %s", __FILE__, __LINE__, ardent_get_reason_string((errnum)));
+#define LOG_ARDENT_ERROR(logging, module, errnum) \
+    ardent_log((logging), LOG_LVL_ERR, (module), "[%s:%d] %s", __FILE__, __LINE__, ardent_get_reason_string((errnum)));
 
-#define LOG_SIMPLE_ERROR(module, msg) \
-    ardent_log(LOG_LVL_ERR, (module), "[%s:%d] %s", __FILE__, __LINE__, (msg));
+#define LOG_SIMPLE_ERROR(logging, module, msg) \
+    ardent_log((logging), LOG_LVL_ERR, (module), "[%s:%d] %s", __FILE__, __LINE__, (msg));
 
-#define LOG_FORMATTED_ERROR(module, fmt, ...) \
-    ardent_log(LOG_LVL_ERR, (module), "[%s:%d] "fmt, __FILE__, __LINE__, __VA_ARGS__);
+#define LOG_FORMATTED_ERROR(logging, module, fmt, ...) \
+    ardent_log((logging), LOG_LVL_ERR, (module), "[%s:%d] "fmt, __FILE__, __LINE__, __VA_ARGS__);
 
 /* ************************************************************************************************
  * TRACING

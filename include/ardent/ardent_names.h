@@ -187,12 +187,6 @@ extern "C" {
 
 /*
  * Type: OSSL_PARAM_UNSIGNED_INTEGER
- * Purpose: Enable/Disable logging of FIPS indicators (boolean)
- */
-#define ARDENT_PROV_PARAM_LOG_FIPS_INDICATORS "logging.fips-indicators"
-
-/*
- * Type: OSSL_PARAM_UNSIGNED_INTEGER
  * Purpose: Whether logs should be output to syslog
  */
 #define ARDENT_PROV_PARAM_LOG_SYSLOG_ACTIVATE    "logging.syslog.activate"
@@ -235,7 +229,7 @@ extern "C" {
 
 /*
  * Type: OSSL_PARAM_UTF8_STRING
- * Purpose: name of the symbol used for the "const LOG_SINK <name>" array of pointers
+ * Purpose: name of the symbol used for the "const SINK_FUNCTIONS <name>" callback table
  */
 #define ARDENT_PROV_PARAM_LOG_EXTERN_FUNCTIONS    "logging.extlog.functions"
 
@@ -246,17 +240,7 @@ extern "C" {
 /* **************************************************************************************** */
 /* **************************************************************************************** */
 
-/*
- * Logging Sinks -- Set reporting level to enable
- */
-
-#define ENV_LOG_SYSLOG_LEVEL         "ARDENT_LOG_SYSLOG_LEVEL"
-
-#define ENV_LOG_STDERR_LEVEL         "ARDENT_LOG_STDERR_LEVEL"
-
-#define ENV_LOG_EXTERN_LEVEL         "ARDENT_LOG_EXTERN_LEVEL"
-#define ENV_LOG_EXTERN_FILEPATH      "ARDENT_LOG_EXTERN_FILEPATH"
-#define ENV_LOG_EXTERN_FUNCTIONS     "ARDENT_LOG_EXTERN_FUNCTIONS"
+/* Logging uses immutable OpenSSL core configuration only; no logging env keys. */
 
 /* 
  * Seed source configuration

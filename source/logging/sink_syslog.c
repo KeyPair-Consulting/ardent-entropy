@@ -31,7 +31,9 @@
 
 static const char alloc_msg[] = "Memory allocation error writing log entry";
 
-static LogLevel current_log_level = LOG_LVL_FATAL;
+typedef struct {
+	LogLevel level;
+} SYSLOG_SINK_CTX;
 
 /* ************************************************************************************************
  * ************************************************************************************************
@@ -41,18 +43,7 @@ static LogLevel current_log_level = LOG_LVL_FATAL;
 
 #include "openssl/params.h"
 
-static ARDENT_RESULT load_params_from_environment(void)
-{
-	char *dbgenv;
-
-	dbgenv = getenv(ENV_LOG_SYSLOG_LEVEL);
-	if (dbgenv != NULL) {
-		current_log_level = read_log_level_string(dbgenv);
-	}
-	return ARDENT_R_SUCCESS;
-}
-
-static ARDENT_RESULT load_params_from_openssl(void* prov_ctx)
+static ARDENT_RESULT load_params(void* prov_ctx, SYSLOG_SINK_CTX *ctx)
 {
 	const char *level_str = NULL;
 	OSSL_PARAM params[2], *p = params;
@@ -70,9 +61,9 @@ static ARDENT_RESULT load_params_from_openssl(void* prov_ctx)
 
 	// It's OK if this key isn't present -- default to 'ERROR'
 	if (level_str)
-		current_log_level = read_log_level_string(level_str);
+		ctx->level = read_log_level_string(level_str);
 	else 
-		current_log_level = LOG_LVL_ERR;
+		ctx->level = LOG_LVL_ERR;
 
 	return ARDENT_R_SUCCESS;
 }
@@ -83,35 +74,48 @@ static ARDENT_RESULT load_params_from_openssl(void* prov_ctx)
  * ************************************************************************************************
  * ***********************************************************************************************/
 
-static ARDENT_RESULT init_log_syslog(void* prov_ctx)
+static void *new_log_syslog(void* prov_ctx)
 {
+	SYSLOG_SINK_CTX *ctx;
+
 	if (ardent_trace_sink_enabled) {
 		ardent_trace("ARDENT-SINK", __func__);
 	}
-	return prov_ctx?load_params_from_openssl(prov_ctx)
-	               :load_params_from_environment();
+	if (!prov_ctx)
+		return NULL;
+	ctx = ardent_zalloc(sizeof(*ctx));
+	if (!ctx)
+		return NULL;
+	if (load_params(prov_ctx, ctx) != ARDENT_R_SUCCESS) {
+		ardent_free(ctx);
+		return NULL;
+	}
+	return ctx;
 }
 
-static void fini_log_syslog(void)
+static void free_log_syslog(void *sink_ctx)
 {
-	return; // Nothing to do
+	ardent_free(sink_ctx);
 }
 
-static const char* get_name_syslog(void)
+static const char* get_name_syslog(void *sink_ctx)
 {
+	(void)sink_ctx;
 	return "SYSLOG";
 }
 
-static LogLevel get_level_syslog(void)
+static LogLevel get_level_syslog(void *sink_ctx)
 {
-	return current_log_level;
+	const SYSLOG_SINK_CTX *ctx = sink_ctx;
+	return ctx->level;
 }
 
-static void write_log_syslog(LogLevel level, const char* module, const char* fmt, va_list args)
+static void write_log_syslog(void *sink_ctx, LogLevel level, const char* module, const char* fmt, va_list args)
 {
+	const SYSLOG_SINK_CTX *ctx = sink_ctx;
 	char *msg;
 
-	if (level > current_log_level)
+	if (!ctx || level > ctx->level || !fmt)
         return;
 	if (vasprintf(&msg, fmt, args) < 0)
 		msg = (char *)alloc_msg;
@@ -120,47 +124,43 @@ static void write_log_syslog(LogLevel level, const char* module, const char* fmt
 		free(msg);
 }
 
-static void write_log_data_syslog(LogLevel level, const char* module, const char* label, unsigned char *bytes, size_t bytes_len)
+static void write_log_data_syslog(void *sink_ctx, LogLevel level, const char* module, const char* label, unsigned char *bytes, size_t bytes_len)
 {
+	const SYSLOG_SINK_CTX *ctx = sink_ctx;
 	char *msg;
+	char hex[68] = "";  // At most 32 bytes, an ellipsis, and a terminator
 	size_t idx, i;
 
-	idx =  14 + (bytes_len*2);  // 14 chars for formatting and EOL
-	idx += module?strlen(module):0;
-	idx += label?strlen(label):0;
-	msg = ardent_zalloc(idx);
-	if (!msg)
+	if (!ctx || level > ctx->level || (!bytes && bytes_len))
 		return;
-	if (module) {
-		sprintf(msg, "%s: ", module);
-	}
-	idx = strlen(msg);
-	sprintf(msg+idx, "%s [%04lu] : ", label, bytes_len);
 	if (bytes_len > 32) {
 		// Long buffers
-		for (i=0, idx=strlen(msg); i<16; ++i, idx += 2) {
-			sprintf(msg+idx, "%02X", bytes[i]);
+		for (i=0, idx=0; i<16; ++i, idx += 2) {
+			sprintf(hex+idx, "%02X", (unsigned int)bytes[i]);
 		}
-		sprintf(msg+idx, "...");
-		for (i=bytes_len-16, idx=strlen(msg); i<bytes_len; ++i, idx += 2) {
-			sprintf(msg+idx, "%02X", bytes[i]);
+		sprintf(hex+idx, "...");
+		for (i=bytes_len-16, idx+=3; i<bytes_len; ++i, idx += 2) {
+			sprintf(hex+idx, "%02X", (unsigned int)bytes[i]);
 		}
 	}
 	else {
 		// Short buffers
-		for (i=0, idx=strlen(msg); i<bytes_len; ++i, idx += 2) {
-			sprintf(msg+idx, "%02X", bytes[i]);
+		for (i=0, idx=0; i<bytes_len; ++i, idx += 2) {
+			sprintf(hex+idx, "%02X", (unsigned int)bytes[i]);
 		}
 	}
+	if (asprintf(&msg, "%s%s%s [%04zu] : %s", module?module:"",
+	             module?": ":"", label?label:"", bytes_len, hex) < 0)
+		return;
 	syslog(level, "%s", msg);
-	ardent_free(msg);
+	free(msg);
     return;
 }
 
 EXPORT_VISIBILITY_HIDDEN
-SINK_FUNCTIONS sink_syslog = {
-	.init_fn = &init_log_syslog,
-	.fini_fn = &fini_log_syslog,
+const SINK_FUNCTIONS sink_syslog = {
+	.new_fn = &new_log_syslog,
+	.free_fn = &free_log_syslog,
 	.name_fn = &get_name_syslog,
 	.level_fn = &get_level_syslog,
 	.write_fn = &write_log_syslog,

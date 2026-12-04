@@ -20,6 +20,7 @@
 
 #include <stdlib.h>
 #include <stdint.h>
+#include "ardent/ardent.h"
 #include "ardent/ardent_error.h"
 
 # ifdef __cplusplus
@@ -45,7 +46,8 @@ typedef enum {
 typedef struct ardent_drbg_ctx_st ARDENT_DRBG_CTX;
 
 // Callable functions for DRBG management
-void* drbg_new (void* seed_ctx, uint32_t entropy_mode, ARDENT_RESULT *errnum);
+void* drbg_new (void* seed_ctx, ARDENT_LOGGING_CTX *logging,
+			   RBG_ENTROPY_MODE entropy_mode, ARDENT_RESULT *errnum);
 void  drbg_free(ARDENT_DRBG_CTX* ctx);
 int   drbg_verify_zeroization(ARDENT_DRBG_CTX* ctx);
 

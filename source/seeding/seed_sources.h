@@ -81,7 +81,7 @@ static SEED_SOURCE_DEF seed_source_defs[] = {
     uint32_t block_size;             \
     uint32_t block_count;            \
     double   entropy_per_bit;        \
-                                     \
+    ARDENT_LOGGING_CTX *logging;     \
     uint32_t prof_last;              \
     uint32_t prof_last_sz;           \
     uint32_t prof_min;               \

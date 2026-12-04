@@ -224,7 +224,7 @@ int hmac_cast(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
               kat_pt, sizeof(kat_pt),
               mac, ARDENT_GLOBAL_DIGEST_SIZE);
     if (!ok) {
-        ardent_log(LOG_LVL_FATAL, MODULE_NAME, "HMAC CAST failure (primitive)\n");
+        ardent_log(st->logging, LOG_LVL_FATAL, MODULE_NAME, "HMAC CAST failure (primitive)\n");
         ERR_raise(ERR_LIB_PROV, PROV_R_SELF_TEST_KAT_FAILURE);
         return 0;
     }
@@ -234,7 +234,7 @@ int hmac_cast(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
 
     ok = !memcmp(mac, hmac_kat_mac, ARDENT_GLOBAL_DIGEST_SIZE); // Success on zero
     if (!ok) {
-        ardent_log(LOG_LVL_FATAL, MODULE_NAME, "HMAC CAST failure (compare)");
+        ardent_log(st->logging, LOG_LVL_FATAL, MODULE_NAME, "HMAC CAST failure (compare)");
         ERR_raise(ERR_LIB_PROV, PROV_R_SELF_TEST_KAT_FAILURE);
         #ifdef DEBUG_CAST
         debug_print_bytes("HMAC CAST CALC: ", mac, ARDENT_GLOBAL_DIGEST_SIZE, 1);
@@ -261,7 +261,7 @@ int sha3_cast(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
 
     ok = sha3_oneshot(kat_pt, sizeof(kat_pt), digest);
     if (!ok) {
-        ardent_log(LOG_LVL_FATAL, MODULE_NAME, "HASH CAST failure (primitive)\n");
+        ardent_log(st->logging, LOG_LVL_FATAL, MODULE_NAME, "HASH CAST failure (primitive)\n");
         ERR_raise(ERR_LIB_PROV, PROV_R_SELF_TEST_KAT_FAILURE);
         return 0;
     }
@@ -271,7 +271,7 @@ int sha3_cast(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
 
     ok = !memcmp(digest, hash_kat_digest, ARDENT_GLOBAL_DIGEST_SIZE); // Success on zero
     if (!ok) {
-        ardent_log(LOG_LVL_FATAL, MODULE_NAME, "HASH CAST failure (compare)");
+        ardent_log(st->logging, LOG_LVL_FATAL, MODULE_NAME, "HASH CAST failure (compare)");
         ERR_raise(ERR_LIB_PROV, PROV_R_SELF_TEST_KAT_FAILURE);
         #ifdef DEBUG_CAST
         debug_print_bytes("HASH CAST CALC: ", digest, ARDENT_GLOBAL_DIGEST_SIZE, 1);
@@ -304,7 +304,7 @@ int drbg_cast(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
     OSSL_SELF_TEST_onbegin(ev, OSSL_SELF_TEST_TYPE_DRBG, 
                                OSSL_SELF_TEST_DESC_DRBG_HASH);
 
-    if ((ctx = drbg_new(NULL, 0 /*ENTROPY_MODE_RBG3*/, NULL)) != NULL && 
+    if ((ctx = drbg_new(NULL, st->logging, ENTROPY_MODE_RBG3, NULL)) != NULL && 
         !drbg_instantiate_ex(ctx, 128, 
                             drbg_inst_entropy, entropy_len,
                             drbg_inst_nonce, nonce_len, 
@@ -320,7 +320,7 @@ int drbg_cast(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
         // Check result
         ok = !memcmp(buffer, drbg_expected, exp_len);  // Success on zero
         if (!ok) {
-            ardent_log(LOG_LVL_FATAL, MODULE_NAME, "DRBG CAST failure (compare)");
+            ardent_log(st->logging, LOG_LVL_FATAL, MODULE_NAME, "DRBG CAST failure (compare)");
             ERR_raise(ERR_LIB_PROV, PROV_R_SELF_TEST_KAT_FAILURE);
             #ifdef DEBUG_CAST
             debug_print_bytes("DRBG CAST CALC: ", buffer, ARDENT_GLOBAL_DIGEST_SIZE, 1);
@@ -373,13 +373,13 @@ int integrity_test(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
 
     // Load expected mac
     if (!OPENSSL_hexstr2buf_ex(exp, sizeof(exp), &exp_len, st->module_mac_data, INTEGRITY_DATA_DELIM_CHAR)) {
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "Failed to convert expected MAC value for integrity test");
+        ardent_log(st->logging, LOG_LVL_ERR, MODULE_NAME, "Failed to convert expected MAC value for integrity test");
         goto err;
     }
 
     // Do the file HMAC, get the MAC
     if ((rv = integrity_check_file(st->module_filename, NULL, 0, mac, &mac_len)) != ARDENT_R_SUCCESS) {
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "Failed to perform the integrity test: %s", ardent_get_reason_string(rv));
+        ardent_log(st->logging, LOG_LVL_ERR, MODULE_NAME, "Failed to perform the integrity test: %s", ardent_get_reason_string(rv));
         goto err;
     }
 
@@ -391,7 +391,7 @@ int integrity_test(SELF_TEST_PARAMS *st, OSSL_SELF_TEST *ev)
 
 err:
     if (!ok) {
-        ardent_log(LOG_LVL_WARN, MODULE_NAME, "Integrity test failure (compare)");
+        ardent_log(st->logging, LOG_LVL_WARN, MODULE_NAME, "Integrity test failure (compare)");
         ERR_raise(ERR_LIB_PROV, PROV_R_MODULE_INTEGRITY_FAILURE);
         #ifdef DEBUG_INTEGRITY
         debug_print_bytes("INTEGRITY CALC: ", mac, ARDENT_GLOBAL_DIGEST_SIZE, 1);
@@ -515,7 +515,7 @@ int SELF_TEST_post(SELF_TEST_PARAMS *st, int on_demand_test)
         set_fips_state(FIPS_STATE_RUNNING);
     }
     else {
-        ardent_log(LOG_LVL_ERR, MODULE_NAME, "POST failure\n");
+        ardent_log(st->logging, LOG_LVL_ERR, MODULE_NAME, "POST failure\n");
         ossl_set_error_state(OSSL_SELF_TEST_TYPE_NONE);
     }
     CRYPTO_THREAD_unlock(self_test_lock);

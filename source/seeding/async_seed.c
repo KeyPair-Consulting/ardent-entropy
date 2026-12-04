@@ -37,6 +37,7 @@
 #define MODULE_NAME "SEED-ASYNC"
 
 typedef struct async_ctx_st {
+    ARDENT_LOGGING_CTX    *logging; // Borrowed from the provider
     char                  name[64];
     uint32_t              async_mode;
 
@@ -99,7 +100,7 @@ void async_seed_free(ASYNC_CTX *ctx)
         // Check result
         if (ctx->state != WORKER_STOPPED) {
             // Nothing we can do, but log it anyway
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Thread did not stop correctly");
+            LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Thread did not stop correctly");
         }
         // Thread cleanup
         ossl_crypto_thread_native_clean(ctx->thread);
@@ -121,13 +122,13 @@ void async_seed_free(ASYNC_CTX *ctx)
         ossl_crypto_mutex_free(&ctx->mutex);
     }
     // Free the ASYNC_CTX structure itself
+    ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'async' shutdown successful");
     ardent_free(ctx);
-
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'async' shutdown successful");
 }
 
 EXPORT_VISIBILITY_HIDDEN
 ASYNC_CTX *async_seed_new(void* prov_ctx, 
+                        ARDENT_LOGGING_CTX *logging,
                         const STUB_FUNCTIONS* stub_fn, 
                         uint32_t ring_sz, 
                         uint8_t idx, 
@@ -142,25 +143,32 @@ ASYNC_CTX *async_seed_new(void* prov_ctx,
         TRACE_START;
     }
 
+    if (!stub_is_valid(stub_fn)) {
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
+        if (errnum) *errnum = ARDENT_R_INVALID_ARG;
+        return NULL;
+    }
+
     // Allocate for source context
     ctx = ardent_zalloc(sizeof(ASYNC_CTX));
     if (ctx == NULL) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Ringbuffer failed startup (malloc)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Ringbuffer failed startup (malloc)");
         if (errnum) *errnum = ARDENT_R_MALLOC_FAIL;
         return NULL;
     }
 
     // Initialize locks for asynchronous operation
+    ctx->logging = logging;
     ctx->async_mode = async_mode;
     ctx->mutex = ossl_crypto_mutex_new();
     if (!ctx->mutex) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Ringbuffer failed startup (create mutex)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Ringbuffer failed startup (create mutex)");
         if (errnum) *errnum = ARDENT_R_MUTEX_FAIL_START;
         goto err;
     }
     ctx->cond = ossl_crypto_condvar_new();
     if (!ctx->cond) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Ringbuffer failed startup (create condition variable)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Ringbuffer failed startup (create condition variable)");
         if (errnum) *errnum = ARDENT_R_MUTEX_FAIL_START;
         goto err;
     }
@@ -169,8 +177,8 @@ ASYNC_CTX *async_seed_new(void* prov_ctx,
     ctx->source_fn = stub_fn;
     ctx->source_ctx = ctx->source_fn->new_fn(prov_ctx, idx, errnum);
     if (!ctx->source_ctx) {
-        LOG_ARDENT_ERROR(MODULE_NAME, *errnum);
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Ringbuffer failed startup (new source)");
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, errnum ? *errnum : ARDENT_R_SEED_INIT_FAIL);
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Ringbuffer failed startup (new source)");
         goto err;
     }
     ctx->source_info = (SEED_STUB_INFO*) ctx->source_ctx;
@@ -178,12 +186,12 @@ ASYNC_CTX *async_seed_new(void* prov_ctx,
     // Safely create seed source name (do not fail on error)
     len = snprintf(ctx->name, sizeof(ctx->name), "%s", ctx->source_info->name);
     if (len < 0) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Unable to format source name");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Unable to format source name");
         memset(ctx->name, 0, sizeof(ctx->name));
         strcpy(ctx->name, "UNK-SOURCE");
     }
     if ((size_t)len >= sizeof(ctx->name)) {
-        LOG_FORMATTED_ERROR(MODULE_NAME,
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME,
                             "Seed source name '%s' truncated",
                             ctx->source_info->name);
     }
@@ -195,11 +203,11 @@ ASYNC_CTX *async_seed_new(void* prov_ctx,
             case ARDENT_R_SUCCESS:
                 break;
             case ARDENT_R_RING_NOT_POWER_OF_TWO:
-                LOG_SIMPLE_ERROR(MODULE_NAME, "Ringbuffer failed startup (size not power-of-two)");
+                LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Ringbuffer failed startup (size not power-of-two)");
                 if (errnum) *errnum = ARDENT_R_INVALID_ARG;
                 goto err;
             default:
-                LOG_SIMPLE_ERROR(MODULE_NAME, "Ringbuffer failed startup (new ring)");
+                LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Ringbuffer failed startup (new ring)");
                 if (errnum) *errnum = rv;
                 goto err;
         }
@@ -207,9 +215,9 @@ ASYNC_CTX *async_seed_new(void* prov_ctx,
 
     // Start initialized
     if (ctx->source_info->full_entropy)
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'async (%s)' startup successful (full entropy)", ctx->name);
+        ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'async (%s)' startup successful (full entropy)", ctx->name);
     else 
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'async (%s)' startup successful (%.6f ent-per-bit)", ctx->name, ctx->source_info->entropy_per_bit);
+        ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'async (%s)' startup successful (%.6f ent-per-bit)", ctx->name, ctx->source_info->entropy_per_bit);
 
     if (errnum) *errnum = ARDENT_R_SUCCESS;
     return ctx;
@@ -234,7 +242,7 @@ ARDENT_RESULT async_seed_gather(ASYNC_CTX *ctx, unsigned char *out, size_t *out_
 
     // Validate context
     if (!ctx || !out_len) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NULL_ARG);
+        LOG_ARDENT_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, ARDENT_R_NULL_ARG);
         return ARDENT_R_NULL_ARG;
     }
 
@@ -242,7 +250,7 @@ ARDENT_RESULT async_seed_gather(ASYNC_CTX *ctx, unsigned char *out, size_t *out_
     gather_bits = seed_get_gather_sz(ctx->source_info, nbits);
     gather_bytes = (gather_bits + 7) >> 3;
     if (!gather_bytes) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_INVALID_ARG);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
         return ARDENT_R_INVALID_ARG;
     }
 
@@ -258,13 +266,13 @@ ARDENT_RESULT async_seed_gather(ASYNC_CTX *ctx, unsigned char *out, size_t *out_
 
     // Check for adequate size
     if (*out_len < gather_bytes) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
         return ARDENT_R_SEED_BUFFER_TOO_SMALL;
     }
 
     // Check state
     if (async_seed_get_state(ctx) != ARDENT_RAND_STATE_READY) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_NOT_READY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_NOT_READY);
         return ARDENT_R_SEED_NOT_READY;
     }
 
@@ -290,8 +298,8 @@ ARDENT_RESULT async_seed_gather(ASYNC_CTX *ctx, unsigned char *out, size_t *out_
         // Gather from backing seed source
         rv = ctx->source_fn->gather_fn(ctx->source_ctx, out, (size_t*)&gather_bytes, nbits);
         if (rv) {
-            LOG_ARDENT_ERROR(MODULE_NAME, rv);
-            LOG_FORMATTED_ERROR(MODULE_NAME, "Seed source 'async (%s)' gather operation failed", ctx->source_info->name);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
+            LOG_FORMATTED_ERROR(ctx->logging, MODULE_NAME, "Seed source 'async (%s)' gather operation failed", ctx->source_info->name);
             goto err;
         }
     }
@@ -303,7 +311,7 @@ ARDENT_RESULT async_seed_gather(ASYNC_CTX *ctx, unsigned char *out, size_t *out_
 err:
     // If no error already set, assume a general error
     if (!rv) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_ERROR_RETRIEVING_ENTROPY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_ERROR_RETRIEVING_ENTROPY);
         rv = ARDENT_R_ERROR_RETRIEVING_ENTROPY;
     }
 
@@ -349,7 +357,7 @@ EXPORT_VISIBILITY_HIDDEN
 const char* async_seed_get_name(ASYNC_CTX *ctx) 
 {
     if (!ctx) {
-        ardent_log(LOG_LVL_WARN, MODULE_NAME, "get_name(async) called with NULL context (should not happen)");
+        ardent_log(NULL, LOG_LVL_WARN, MODULE_NAME, "get_name(async) called with NULL context (should not happen)");
         return NULL;
     }   
     return ctx->name;
@@ -374,7 +382,7 @@ static CRYPTO_THREAD_RETVAL async_worker(void *arg)
     }
 
     if (!ctx) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Thread started with NULL context");
+        LOG_SIMPLE_ERROR(NULL, MODULE_NAME, "Thread started with NULL context");
         return 0;
     }
 
@@ -383,7 +391,7 @@ static CRYPTO_THREAD_RETVAL async_worker(void *arg)
 
     // Get starting state and update
     if (ctx->state != WORKER_INITIALIZED) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Thread started with invalid state"); 
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Thread started with invalid state");
         ossl_crypto_mutex_unlock(ctx->mutex);
         return 0;
     }
@@ -429,7 +437,7 @@ ARDENT_RESULT async_seed_start_thread(ASYNC_CTX *ctx)
     ARDENT_RESULT rv = ARDENT_R_SUCCESS;
 
     if (!ctx) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Thread start called with NULL context");
+        LOG_SIMPLE_ERROR(NULL, MODULE_NAME, "Thread start called with NULL context");
         return ARDENT_R_NULL_ARG;
     }
 
@@ -439,7 +447,7 @@ ARDENT_RESULT async_seed_start_thread(ASYNC_CTX *ctx)
     }
 
     if (!ctx->mutex || !ctx->cond) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Thread start called with NULL mutex");
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Thread start called with NULL mutex");
         return ARDENT_R_NULL_ARG;
     }
     
@@ -447,7 +455,7 @@ ARDENT_RESULT async_seed_start_thread(ASYNC_CTX *ctx)
     ossl_crypto_mutex_lock(ctx->mutex);
 
     if (ctx->state != WORKER_UNINITIALIZED) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Thread start called with invalid state");
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Thread start called with invalid state");
         rv = ARDENT_R_THREAD_NOT_READY;
         goto err;
     }
@@ -470,7 +478,7 @@ ARDENT_RESULT async_seed_start_thread(ASYNC_CTX *ctx)
                     (void*)(ctx?ctx->thread:NULL),
                     ctx?ctx->name:"unknown");
         }        
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Failed to start thread");
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Failed to start thread");
         rv = ARDENT_R_THREAD_NOT_READY;
         goto err;
     }

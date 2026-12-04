@@ -39,6 +39,9 @@ int ardent_seeding_get_restricted_mode(ARDENT_SEEDING_CTX *ctx);
 // Retrieve the seeding service owned by a provider context.
 ARDENT_SEEDING_CTX *ardent_provider_get_seeding(void *prov_ctx);
 
+// Retrieve the provider-owned logger; the returned pointer is borrowed.
+ARDENT_LOGGING_CTX *ardent_provider_get_logging(void *prov_ctx);
+
 /* ************************************************************************************************
  * ERROR Reason strings
  * ***********************************************************************************************/
@@ -50,14 +53,14 @@ ARDENT_RESULT ardent_set_openssl_reason_strings(void);
  * SUBSYSTEM initialization
  * ***********************************************************************************************/
 
-// Initialize the logging subsystem; source in logging/ardent_logging.c */
-ARDENT_RESULT ardent_logging_init(void* prov_ctx);
+// Construct context for the logging subsystem
+ARDENT_LOGGING_CTX *ardent_logging_new(void *prov_ctx);
 
-// Finalize the logging subsystem; called once during provider close; source in ardent_logging.c
-void ardent_logging_fini(void);
+// Free after all dependent subsystems and logging users have stopped.
+void ardent_logging_free(ARDENT_LOGGING_CTX *ctx);
 
 // Initialize provider-owned seed sources and DRBG state.
-ARDENT_SEEDING_CTX* ardent_seeding_new(void *prov_ctx);
+ARDENT_SEEDING_CTX* ardent_seeding_new(void *prov_ctx, ARDENT_LOGGING_CTX *logging);
 
 // Finalize provider-owned seed sources and DRBG state.
 void ardent_seeding_free(ARDENT_SEEDING_CTX *ctx);

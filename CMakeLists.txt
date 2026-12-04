@@ -122,6 +122,7 @@ SET(CMAKE_SHARED_LINKER_FLAGS "-Wl,--no-undefined")
 # ##################################################################################################
 
 PROJECT (ARDent)
+INCLUDE (CTest)
 
 # ##################################################
 # Verbose output?
@@ -160,13 +161,6 @@ SET(debug ON CACHE BOOL "Specify to build 'debug' application (default: ON)")
 IF (NOT debug)
     MESSAGE("-- Application 'debug' is DISABLED and will not be built")
 ENDIF (NOT debug)
-
-# ##################################################
-# Should we build ARDent test applications?
-SET(tests OFF CACHE BOOL  "Specify to build unit test and stress test applications (default: OFF)")
-IF (tests)
-    MESSAGE("-- Testing applications are ENABLED and will be built")
-ENDIF (tests)
 
 # ##################################################
 # Jitterentropy dependency
@@ -420,9 +414,9 @@ ADD_SUBDIRECTORY ("example")
 #ENDIF (FIPS_OPTEST)
 
 # Test Applications?
-IF (tests)
+IF (BUILD_TESTING)
     ADD_SUBDIRECTORY ("test")
-ENDIF (tests)
+ENDIF (BUILD_TESTING)
 
 # ##################################################################################################
 # Install Information
@@ -472,25 +466,6 @@ IF (debug)
             GROUP_READ GROUP_EXECUTE
             WORLD_READ WORLD_EXECUTE)
 ENDIF (debug)
-
-# ARDent Test Applications
-IF (tests)
-    INSTALL(TARGETS APP_rand_stress DESTINATION ${OPENSSL_BINDIR}
-        PERMISSIONS 
-            OWNER_READ OWNER_EXECUTE OWNER_WRITE
-            GROUP_READ GROUP_EXECUTE 
-            WORLD_READ WORLD_EXECUTE)
-    INSTALL(TARGETS APP_test_ringbuffer DESTINATION ${OPENSSL_BINDIR}
-        PERMISSIONS 
-            OWNER_READ OWNER_EXECUTE OWNER_WRITE
-            GROUP_READ GROUP_EXECUTE 
-            WORLD_READ WORLD_EXECUTE)
-    INSTALL(TARGETS APP_test_runtime_config DESTINATION ${OPENSSL_BINDIR}
-        PERMISSIONS 
-            OWNER_READ OWNER_EXECUTE OWNER_WRITE
-            GROUP_READ GROUP_EXECUTE 
-            WORLD_READ WORLD_EXECUTE)       
-ENDIF (tests)
 
 # Example external entropy source using libjitterentropy.a
 IF (example-external-jitter)

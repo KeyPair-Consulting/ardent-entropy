@@ -39,13 +39,14 @@
 #define MODULE_NAME "ARDENT-SEED"
 
 struct ardent_seeding_ctx_st {
-    SEED_CONTROL_CTX *ctrl_ctx;
+    ARDENT_LOGGING_CTX *logging; // Borrowed from the provider
+    SEED_CONTROL_CTX   *ctrl_ctx;
     ARDENT_DRBG_CTX    *drbg_ctx;
-    const char       *perso_string;
-    RBG_ENTROPY_MODE  rbg_entropy_mode;
-    int               drbg_instantiated;
-    CRYPTO_MUTEX     *lock;
-    char             seed_description[SEED_CONTROL_DESCRIPTION_MAX];
+    const char         *perso_string;
+    RBG_ENTROPY_MODE    rbg_entropy_mode;
+    int                 drbg_instantiated;
+    CRYPTO_MUTEX       *lock;
+    char                seed_description[SEED_CONTROL_DESCRIPTION_MAX];
 };
 
 typedef struct {
@@ -100,13 +101,13 @@ void ardent_seeding_free(ARDENT_SEEDING_CTX *ctx)
 }
 
 EXPORT_VISIBILITY_HIDDEN
-ARDENT_SEEDING_CTX* ardent_seeding_new(void* prov_ctx)
+ARDENT_SEEDING_CTX* ardent_seeding_new(void* prov_ctx, ARDENT_LOGGING_CTX *logging)
 {
     ARDENT_RESULT rv;
     ARDENT_SEEDING_CTX *ctx = NULL;
 
     if (!prov_ctx) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NULL_ARG);
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, ARDENT_R_NULL_ARG);
         return NULL;
 	}
 
@@ -116,13 +117,14 @@ ARDENT_SEEDING_CTX* ardent_seeding_new(void* prov_ctx)
 
     ctx = ardent_zalloc(sizeof(*ctx));
     if (!ctx) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_MALLOC_FAIL);
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, ARDENT_R_MALLOC_FAIL);
         return NULL;
 	}
+    ctx->logging = logging;
     ctx->rbg_entropy_mode = ENTROPY_MODE_RBG3;
     ctx->lock = ossl_crypto_mutex_new();
     if (!ctx->lock) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_MUTEX_FAIL_START);
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, ARDENT_R_MUTEX_FAIL_START);
         ardent_cleanse(ctx, sizeof(*ctx));
         return NULL;
     }
@@ -130,9 +132,9 @@ ARDENT_SEEDING_CTX* ardent_seeding_new(void* prov_ctx)
     ossl_crypto_mutex_lock(ctx->lock);
     rv = load_params(prov_ctx, ctx);
     if (rv == ARDENT_R_SUCCESS)
-        ctx->ctrl_ctx = seed_control_new(prov_ctx, &rv);
+        ctx->ctrl_ctx = seed_control_new(prov_ctx, logging, &rv);
     if (rv == ARDENT_R_SUCCESS && ctx->ctrl_ctx)
-        ctx->drbg_ctx = drbg_new(ctx->ctrl_ctx, ctx->rbg_entropy_mode, &rv);
+        ctx->drbg_ctx = drbg_new(ctx->ctrl_ctx, logging, ctx->rbg_entropy_mode, &rv);
     if (rv == ARDENT_R_SUCCESS && (!ctx->ctrl_ctx || !ctx->drbg_ctx))
         rv = ARDENT_R_SEED_NOT_INSTANTIATED;
     if (rv == ARDENT_R_SUCCESS)
@@ -140,7 +142,7 @@ ARDENT_SEEDING_CTX* ardent_seeding_new(void* prov_ctx)
     ossl_crypto_mutex_unlock(ctx->lock);
 
     if (rv != ARDENT_R_SUCCESS) {
-        LOG_ARDENT_ERROR(MODULE_NAME, rv);
+        LOG_ARDENT_ERROR(logging, MODULE_NAME, rv);
         ardent_seeding_free(ctx);
         RAISE_ERROR(rv);
         return NULL;
@@ -385,7 +387,7 @@ static size_t ardent_rand_get_seed(void *seed_ctx, unsigned char **pout,
 
     buffer = ardent_zalloc(buflen);
     if (!buffer) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_MALLOC_FAIL);
+        LOG_ARDENT_ERROR(ctx->service->logging, MODULE_NAME, ARDENT_R_MALLOC_FAIL);
         RAISE_ERROR(ARDENT_R_MALLOC_FAIL);
         return 0;
     }
@@ -607,22 +609,22 @@ static ARDENT_RESULT load_params(void* prov_ctx, ARDENT_SEEDING_CTX *ctx)
 
     // Load from OpenSSL Core
     if (!ardent_get_core_params(prov_ctx, params)) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
         return ARDENT_R_CONFIG_LOOKUP_FAILURE;
     }
     ctx->perso_string = perso_value;
 
     if (!rbg_value) {
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Entropy mode set to RBG3 (default)");
+        ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "Entropy mode set to RBG3 (default)");
         ctx->rbg_entropy_mode = ENTROPY_MODE_RBG3;
     } else if (strncmp(rbg_value, "RBG3", 4) == 0) {
-            ardent_log(LOG_LVL_INFO, MODULE_NAME, "Entropy mode set to RBG3");
+            ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "Entropy mode set to RBG3");
         ctx->rbg_entropy_mode = ENTROPY_MODE_RBG3;
     } else if (strncmp(rbg_value, "RBG2", 4) == 0) {
-            ardent_log(LOG_LVL_INFO, MODULE_NAME, "Entropy mode set to RBG2");
+            ardent_log(ctx->logging, LOG_LVL_INFO, MODULE_NAME, "Entropy mode set to RBG2");
         ctx->rbg_entropy_mode = ENTROPY_MODE_RBG2;
     } else {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     return ARDENT_R_SUCCESS;

@@ -1,0 +1,55 @@
+[ardent_sect]
+activate = 1
+.include @ARDENT_MODULE_MAC@
+
+logging = logging_sect
+seed = seed_sect
+seed.perso = "ARDent req-all-sources partial failure test"
+seed.async-mode = 0
+seed.req-all-sources = 1
+seed.rbg-entropy-mode = RBG2
+seed.req-hardware-source = 0
+
+[logging_sect]
+syslog = syslog_sect
+stderr = stderr_sect
+extlog = extlog_sect
+
+[syslog_sect]
+activate = 0
+level = ERROR
+
+[stderr_sect]
+activate = 0
+level = ERROR
+
+[extlog_sect]
+activate = 0
+level = ERROR
+
+[seed_sect]
+rdseed = rdseed_sect
+osrand = osrand_sect
+extseed = extseed_sect
+
+[rdseed_sect]
+activate = 1
+validated = ETEST
+hardware-source = 1
+block-size = 128
+block-count = 2
+
+[osrand_sect]
+1.activate = 0
+1.validated = 0
+1.block-size = 256
+1.block-count = 1
+1.filepath = /dev/random
+
+[extseed_sect]
+1.activate = 1
+1.validated = ETEST
+1.block-size = 256
+1.block-count = 1
+1.filepath = @ARDENT_TEST_MODULE_DIR@/ardent_test_seed_source.so
+1.functions = ardent_test_fail_gather_source

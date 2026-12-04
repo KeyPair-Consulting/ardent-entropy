@@ -1,0 +1,29 @@
+[ardent_sect]
+activate = 1
+.include @ARDENT_MODULE_MAC@
+
+seed = seed_sect
+seed.perso = "ARDent mixed OSRAND external source test"
+seed.async-mode = 0
+seed.req-all-sources = 1
+seed.rbg-entropy-mode = RBG3
+seed.req-hardware-source = 0
+
+[seed_sect]
+osrand = osrand_sect
+extseed = extseed_sect
+
+[osrand_sect]
+1.activate = 1
+1.validated = ETEST
+1.block-size = 256
+1.block-count = 1
+1.filepath = /dev/random
+
+[extseed_sect]
+1.activate = 1
+1.validated = ETEST
+1.block-size = 256
+1.block-count = 1
+1.filepath = @ARDENT_TEST_MODULE_DIR@/ardent_test_seed_source.so
+1.functions = ardent_test_counter_source

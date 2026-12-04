@@ -28,18 +28,22 @@
 
 #include <stdlib.h>
 #include <stdint.h>
-#include "drbg.h"  // Req'd functions and declarations for DRBG context management
+#include "ardent/ardent.h"
 
 # ifdef __cplusplus
 extern "C" {
 # endif
 
-typedef uint32_t ARDENT_RESULT;
+typedef enum {
+	ENTROPY_MODE_RBG3 = 0,
+	ENTROPY_MODE_RBG2
+} RBG_ENTROPY_MODE;
 
 // Opaque context structure
 typedef struct ardent_drbg_ctx_st ARDENT_DRBG_CTX;
 
-void* drbg_new (void* seed_ctx, uint32_t entropy_mode, ARDENT_RESULT *errnum);
+void* drbg_new (void* seed_ctx, ARDENT_LOGGING_CTX *logging,
+			   RBG_ENTROPY_MODE entropy_mode, ARDENT_RESULT *errnum);
 void  drbg_free(ARDENT_DRBG_CTX* ctx);
 int   drbg_verify_zeroization(ARDENT_DRBG_CTX* ctx);
 

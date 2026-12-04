@@ -1,0 +1,14 @@
+[ardent_sect]
+activate = 1
+.include @ARDENT_MODULE_MAC@
+seed = seed_sect
+seed.perso = "ARDent invalid configuration test"
+seed.rbg-entropy-mode = INVALID_MODE
+
+[seed_sect]
+rdseed = rdseed_sect
+
+[rdseed_sect]
+activate = 1
+validated = ETEST
+hardware-source = 1

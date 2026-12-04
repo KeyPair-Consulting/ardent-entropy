@@ -51,6 +51,7 @@
 #include <string.h>
 
 #include "openssl/err.h"
+#include "openssl/proverr.h"
 #include "openssl/core_names.h"
 #include "openssl/core_dispatch.h"    /* OSSL Functions */
 #include "openssl/params.h"
@@ -280,12 +281,13 @@ int sha2_get_params(OSSL_PARAM params[])
 
     p = OSSL_PARAM_locate(params, OSSL_DIGEST_PARAM_BLOCK_SIZE);
     if (p != NULL && !OSSL_PARAM_set_size_t(p, SHA2_256_BLOCK_SIZE)) {
-        ardent_log(LOG_LVL_ERR, "SHA2", "Failed to set parameter 'blocksize'");
+        // Metadata callbacks have no provider context; use the core error queue.
+        ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, "SHA2 blocksize");
         return 0;
     }
     p = OSSL_PARAM_locate(params, OSSL_DIGEST_PARAM_SIZE);
     if (p != NULL && !OSSL_PARAM_set_size_t(p, SHA2_256_DIGEST_SIZE)) {
-        ardent_log(LOG_LVL_ERR, "SHA2", "Failed to set parameter 'size'");
+        ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, "SHA2 size");
         return 0;
     }
     return 1;

@@ -19,6 +19,7 @@
 #pragma once
 
 #include "ardent/ardent.h"
+#include "ardent/ardent_seed_stub.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,7 @@ typedef struct async_ctx_st ASYNC_CTX;
 
 EXPORT_VISIBILITY_HIDDEN
 ASYNC_CTX* async_seed_new(void* prov_ctx, 
+                          ARDENT_LOGGING_CTX *logging,
                           const STUB_FUNCTIONS* stub_fn, 
                           uint32_t ring_sz, 
                           uint8_t idx, 

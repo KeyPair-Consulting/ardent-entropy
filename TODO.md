@@ -4,17 +4,6 @@ Task IDs are stable references; priority sections may be reorganized without cha
 
 ## Features and Fix-up before completion of Release Candidate 1 (RC1)
 
-### SEED-LOG-CONTEXT — Turn seeding and logging into context objects, not singletons
-
-There are several "static" state variables, which make the seeding (and logging) subsystem act as a module-level singleton.  All such settings should be moved into a context variable.
-
-This is a legacy from the KPMP architecture.  
-
-Status:
-
-- **Status:** Pending; architectural change.
-- **Next:** Map singleton state, ownership, and lifecycle first; propose a migration plan before changing code.
-
 ### SEED-ASYNC-GATHER — Implement async gather in all `async_seed.c` paths
 
 Currently the provide only operates in synchronous mode (source gather is inline with the entropy request).  This mode will remain an option, but the default operation will be asynchronous, where background threads handle gathing from the sources and the entropy request is fulfilled from a backing ring buffer associated with each source.
@@ -24,7 +13,7 @@ This will be one of the final features added, after all tracing, debugging, and 
 Status:
 
 - **Status:** Partial async/sync infrastructure exists; completing async gather across paths remains pending.
-- **Next:** Inventory all `async_seed.c` gather paths and source wrappers; document which paths gather synchronously versus via worker, then complete and test the missing async paths.
+- **Next:** Inventory all `async_seed.c` gather paths and source wrappers; document which paths gather synchronously versus via worker, then complete and test the missing async paths. Use `BUILD-TESTING.md` and the seeding/ringbuffer CTest coverage to validate completed worker and buffer behavior.
 
 ### SEED-STATE — Better state handling from bottom to top
 

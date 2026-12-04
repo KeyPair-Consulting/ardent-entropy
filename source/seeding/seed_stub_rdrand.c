@@ -18,6 +18,7 @@
 #include "ardent/ardent_names.h"
 #include "ardent/ardent_seed_stub.h"
 #include "seed_sources.h"
+#include "../ardent_internal.h"
 #include "ardent/ardent_cpuinfo.h"
 #include "rdcpu_toolbox.h"
 
@@ -38,7 +39,7 @@
 static const char *base_name = "RDRAND";
 
 typedef struct {
-    COMMON_STUB_INFO  // See seed_context.h
+    COMMON_STUB_INFO  // See seed_sources.h
 
     // Source-specific parameters
     uint32_t retry_count;
@@ -62,15 +63,17 @@ void stub_rdrand_free(void *stub_ctx)
         TRACE_START;
     }
 
+    ardent_log(ctx ? ctx->logging : NULL, LOG_LVL_INFO, MODULE_NAME,
+               "Seed source 'rdrand' shutdown successful");
     if (ctx) {
         ardent_free(ctx);
     }
-    ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'rdrand' shutdown successful");
 }
 
 EXPORT_VISIBILITY_HIDDEN
 void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
 {
+    ARDENT_LOGGING_CTX *logging = prov_ctx ? ardent_provider_get_logging(prov_ctx) : NULL;
     RDRAND_CTX *ctx;
     ARDENT_RESULT result;
     size_t full_entropy_sz;
@@ -84,7 +87,7 @@ void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     {
         const char* debug = getenv(ENV_OPTEST_SEED_RDRAND_NEW);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' failed startup (optest)");
+            LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdrand' failed startup (optest)");
             if (errnum) *errnum = ARDENT_R_FIPS_OPTEST;
             return NULL;
         }
@@ -94,12 +97,13 @@ void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Allocate for source context
     ctx = ardent_zalloc(sizeof(RDRAND_CTX));
     if (ctx == NULL) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' failed startup (malloc)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdrand' failed startup (malloc)");
         if (errnum) *errnum = ARDENT_R_MALLOC_FAIL;
         return NULL;
     }
 
     // Check for CPU support
+    ctx->logging = logging;
     if (check_is_intel()) {
         ctx->cpu_type = CPU_INTEL;
     }
@@ -107,19 +111,19 @@ void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
         ctx->cpu_type = CPU_AMD;
     }
     else {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' failed startup (cpuid)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdrand' failed startup (cpuid)");
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
         goto err;
     }
     if (!check_rdrand_support()) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' failed startup (no cpu support)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdrand' failed startup (no cpu support)");
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
         goto err;
     }
     
     // Pull runtime configuration from params
     if ((result = load_params(prov_ctx, ctx)) != ARDENT_R_SUCCESS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' failed startup (load params)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdrand' failed startup (load params)");
         if (errnum) *errnum = result;
         goto err;
     }
@@ -127,7 +131,7 @@ void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     // Set entropy factors
     full_entropy_sz = ctx->block_size * ctx->block_count;
     if (full_entropy_sz < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' failed startup (block size check)");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdrand' failed startup (block size check)");
         if (errnum) *errnum = ARDENT_R_INVALID_ARG;
         goto err;
     }
@@ -144,12 +148,12 @@ void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
                 (ctx->cpu_type==CPU_INTEL)?"Intel":
                                            "Unknown");
     if (len < 0) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Unable to format source name");
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Unable to format source name");
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
         goto err;
     }
     if ((size_t)len >= sizeof(ctx->name)) {
-        LOG_FORMATTED_ERROR(MODULE_NAME,
+        LOG_FORMATTED_ERROR(logging, MODULE_NAME,
                             "Seed source name '%s' truncated",
                             base_name);
     }
@@ -159,9 +163,9 @@ void* stub_rdrand_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
 
     // Start initialized
     if (ctx->full_entropy)
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'rdrand' startup successful (full entropy)");
+        ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'rdrand' startup successful (full entropy)");
     else
-        ardent_log(LOG_LVL_INFO, MODULE_NAME, "Seed source 'rdrand' startup successful (%.6f ent-per-bit)", ctx->entropy_per_bit);
+        ardent_log(logging, LOG_LVL_INFO, MODULE_NAME, "Seed source 'rdrand' startup successful (%.6f ent-per-bit)", ctx->entropy_per_bit);
     ctx->state = ARDENT_RAND_STATE_READY;
 
     // Set initial state for profiling
@@ -192,13 +196,13 @@ ARDENT_RESULT stub_rdrand_gather(void *stub_ctx, unsigned char *out, size_t *out
         const char* debug;
         debug = getenv(ENV_OPTEST_SEED_RDRAND_GATHER);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' gather failed (optest)");
+            LOG_SIMPLE_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, "Seed source 'rdrand' gather failed (optest)");
             return ARDENT_R_FIPS_OPTEST;
         }
         debug = getenv(ENV_OPTEST_SEED_RDRAND_FATAL);
         if (debug) {
-            LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' gather failed (optest-fatal)");
-            ctx->state = ARDENT_RAND_STATE_ERROR;
+            LOG_SIMPLE_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, "Seed source 'rdrand' gather failed (optest-fatal)");
+            if (ctx) ctx->state = ARDENT_RAND_STATE_ERROR;
             return ARDENT_R_SEED_FATAL_ERROR;
         }
     }
@@ -209,11 +213,11 @@ ARDENT_RESULT stub_rdrand_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Validate context
     if (!ctx || !out || !out_len) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_NULL_ARG);
+        LOG_ARDENT_ERROR(ctx ? ctx->logging : NULL, MODULE_NAME, ARDENT_R_NULL_ARG);
         return ARDENT_R_NULL_ARG;
     }
     if (nbits < ARDENT_SECURITY_STRENGTH_BITS) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_INVALID_ARG);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
         return ARDENT_R_INVALID_ARG;
     }
 
@@ -227,13 +231,13 @@ ARDENT_RESULT stub_rdrand_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Check for adequate size
     if (*out_len < gather_bytes) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_BUFFER_TOO_SMALL);
         return ARDENT_R_SEED_BUFFER_TOO_SMALL;
     }
 
     // Check state
     if (ctx->state != ARDENT_RAND_STATE_READY) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_SEED_NOT_READY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_SEED_NOT_READY);
         return ARDENT_R_SEED_NOT_READY;
     }
 
@@ -247,7 +251,7 @@ ARDENT_RESULT stub_rdrand_gather(void *stub_ctx, unsigned char *out, size_t *out
             result ? gather_bytes : 0);
     }
     if (!result) {
-        LOG_SIMPLE_ERROR(MODULE_NAME, "Seed source 'rdrand' gather failed");
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Seed source 'rdrand' gather failed");
         goto err;
     }
 
@@ -258,7 +262,7 @@ ARDENT_RESULT stub_rdrand_gather(void *stub_ctx, unsigned char *out, size_t *out
 err:
     // If no error already set, assume a general error
     if (!rv) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_ERROR_RETRIEVING_ENTROPY);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_ERROR_RETRIEVING_ENTROPY);
         rv = ARDENT_R_ERROR_RETRIEVING_ENTROPY;
     }
 
@@ -283,7 +287,7 @@ const char* stub_rdrand_get_name(void* stub_ctx)
 {
     RDRAND_CTX *ctx = (RDRAND_CTX *)stub_ctx;
     if (!ctx) {
-        ardent_log(LOG_LVL_WARN, MODULE_NAME, "get_name(rdrand) called with NULL context (should not happen)");
+        ardent_log(NULL, LOG_LVL_WARN, MODULE_NAME, "get_name(rdrand) called with NULL context (should not happen)");
         return NULL;
     }   
     return ctx->name;
@@ -335,38 +339,38 @@ static ARDENT_RESULT load_params(void* prov_ctx, RDRAND_CTX *ctx)
     *p = OSSL_PARAM_construct_end();
 
     if (!ardent_get_core_params(prov_ctx, params)) {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_LOOKUP_FAILURE);
         return ARDENT_R_CONFIG_LOOKUP_FAILURE;
     }
 
     // Block Size
     if (bsize_str) {
         if (!parse_uint32(bsize_str, &ctx->block_size) || ctx->block_size == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
     else {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
         return ARDENT_R_CONFIG_PARAMETER_MISSING;
     }
 
     // Block Count
     if (bcount_str) {
         if (!parse_uint32(bcount_str, &ctx->block_count) || ctx->block_count == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }
     else {
-        LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_MISSING);
         return ARDENT_R_CONFIG_PARAMETER_MISSING;
     }
 
     // Retry Count (optional)
     if (retry_str) {
         if (!parse_uint32(retry_str, &ctx->retry_count) || ctx->retry_count == 0) {
-            LOG_ARDENT_ERROR(MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
+            LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_CONFIG_PARAMETER_INVALID);
             return ARDENT_R_CONFIG_PARAMETER_INVALID;
         }
     }

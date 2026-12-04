@@ -1,0 +1,15 @@
+[ardent_sect]
+activate = 1
+.include @ARDENT_MODULE_MAC@
+seed = seed_sect
+seed.perso = "ARDent unknown parameter test"
+seed.rbg-entropy-mode = RBG2
+seed.unknown-parameter = 1
+
+[seed_sect]
+rdseed = rdseed_sect
+
+[rdseed_sect]
+activate = 1
+validated = ETEST
+hardware-source = 1

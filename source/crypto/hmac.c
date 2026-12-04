@@ -90,17 +90,28 @@ void hmac_ctx_free (HMAC_CTX* ctx)
 
 EXPORT_VISIBILITY_HIDDEN
 int hmac_init(HMAC_CTX *ctx, 
-            const unsigned char *key, unsigned int key_size, 
-            void* params)  // ossl_unused const OSSL_PARAM params[])
+            const unsigned char *key, size_t key_size, 
+            const OSSL_PARAM params[])
 {
     const unsigned char *p_key;
     unsigned char key_temp[HASH_DIGEST_SIZE] = { 0 };
     int i;
-
-    (void) params; // Unused
+    const OSSL_PARAM *digest_param;
 
     if (!ctx || !key || !key_size) {
         return 0;
+    }
+
+    digest_param = OSSL_PARAM_locate_const(params, OSSL_MAC_PARAM_DIGEST);
+    if (digest_param != NULL) {
+        char *digest_name = NULL;
+        char digest_buffer[32];
+        digest_name = digest_buffer;
+        if (!OSSL_PARAM_get_utf8_string(digest_param,
+                                        &digest_name,
+                                        sizeof(digest_buffer)) ||
+            strcmp(digest_name, "SHA2-256") != 0)
+            return 0;
     }
 
     // Check/Prepare key and padding (Steps 1-3)
@@ -149,7 +160,7 @@ int hmac_init(HMAC_CTX *ctx,
 EXPORT_VISIBILITY_HIDDEN
 int hmac_update(HMAC_CTX *ctx, 
                 const unsigned char *message,
-                unsigned int message_len)
+                size_t message_len)
 {
     if (!ctx)
         return 0;
@@ -160,9 +171,9 @@ int hmac_update(HMAC_CTX *ctx,
 }
 
 EXPORT_VISIBILITY_HIDDEN
-int hmac_final(HMAC_CTX *ctx, 
-                unsigned char *mac, size_t *mac_len, 
-                unsigned int mac_size)
+int hmac_final(HMAC_CTX *ctx,
+                unsigned char *mac, size_t *mac_len,
+                size_t mac_size)
 {
     unsigned char inner_digest[HASH_DIGEST_SIZE];
     unsigned char mac_temp[HASH_DIGEST_SIZE];
@@ -171,21 +182,18 @@ int hmac_final(HMAC_CTX *ctx,
 
     if (!ctx || !mac)
         return 0;
-    if (mac_size == 0 || mac_size > HASH_DIGEST_SIZE)
+    if (mac_size < HASH_DIGEST_SIZE)
         return 0;
-    if (mac_len) { 
-        if (*mac_len == 0 || *mac_len > HASH_DIGEST_SIZE)
-            return 0;
-        if (*mac_len < mac_size)
-            mac_size = *mac_len;
-    }
 
-    ret = (hash_final(ctx->ictx, inner_digest, &tmp_len) && 
-           hash_update(ctx->octx, inner_digest, HASH_DIGEST_SIZE) && 
-           hash_final(ctx->octx, mac_temp, &tmp_len) && 
-           (memcpy(mac, mac_temp, mac_size) != NULL));
-    if (mac_len)
-        *mac_len = mac_size;
+    ret = (hash_final(ctx->ictx, inner_digest, &tmp_len) &&
+           hash_update(ctx->octx, inner_digest, HASH_DIGEST_SIZE) &&
+           hash_final(ctx->octx, mac_temp, &tmp_len));
+    if (ret) {
+        memcpy(mac, mac_temp, HASH_DIGEST_SIZE);
+    }
+    if (mac_len) {
+        *mac_len = (ret) ? HASH_DIGEST_SIZE : 0;
+    }
     ardent_zeroize(inner_digest, sizeof(inner_digest));
     ardent_zeroize(mac_temp, sizeof(mac_temp));
     return ret;

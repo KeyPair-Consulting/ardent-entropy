@@ -32,7 +32,8 @@ extern "C" {
 typedef struct seed_control_ctx_st SEED_CONTROL_CTX;
 
 /* Allocate and return an opaque contaxt structure */
-SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_RESULT* errnum);
+SEED_CONTROL_CTX* seed_control_new(void* prov_ctx, ARDENT_LOGGING_CTX *logging,
+                                  ARDENT_RESULT* errnum);
 /* Free the opaque context structure */
 void              seed_control_free(SEED_CONTROL_CTX* ctx);
 /* Get the current state of the seed control (see ardent_seeding.h for return values) */

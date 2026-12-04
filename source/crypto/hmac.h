@@ -28,19 +28,19 @@ typedef struct hmac_ctx_st HMAC_CTX;
 HMAC_CTX*       hmac_ctx_new(void);
 void            hmac_ctx_free(HMAC_CTX* ctx);
 
-int  hmac_init (HMAC_CTX *ctx, 
+int  hmac_init (HMAC_CTX *ctx,
                 const unsigned char *key,
-                unsigned int key_size,
-                void* params);  // ossl_unused const OSSL_PARAM params[]);
+                size_t key_size,
+                const OSSL_PARAM params[]);
 
 int  hmac_update(HMAC_CTX *ctx, 
                 const unsigned char *message,
-                unsigned int message_len);
+                size_t message_len);
 
 int  hmac_final(HMAC_CTX *ctx, 
                 unsigned char *mac,
                 size_t *mac_len,
-                unsigned int mac_size);
+                size_t mac_size);
 
 int  hmac      (const unsigned char *key, 
                 unsigned int key_size,
