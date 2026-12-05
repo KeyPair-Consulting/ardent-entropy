@@ -303,8 +303,8 @@ ARDENT_RESULT drbg_instantiate_ex(ARDENT_DRBG_CTX* ctx, int strength_bits,
 	// Reset/Zeroize state on failure
 	if (rv) {
 		// Zeroize state
-		memset(ctx->C, 0, SEED_BYTE_LENGTH);
-		memset(ctx->V, 0, SEED_BYTE_LENGTH);
+		ardent_zeroize(ctx->C, SEED_BYTE_LENGTH);
+		ardent_zeroize(ctx->V, SEED_BYTE_LENGTH);
 		ctx->running = 0;
 	}
 	return rv;  
@@ -320,8 +320,8 @@ void drbg_uninstantiate(ARDENT_DRBG_CTX* ctx)
 		ctx->reseed_counter = 0;
 		ctx->running = 0;
 		/* ZEROIZE */
-		memset(ctx->C, 0, SEED_BYTE_LENGTH);
-		memset(ctx->V, 0, SEED_BYTE_LENGTH);
+		ardent_zeroize(ctx->C, SEED_BYTE_LENGTH);
+		ardent_zeroize(ctx->V, SEED_BYTE_LENGTH);
 	}
 }
 
@@ -638,7 +638,7 @@ ARDENT_RESULT drbg_generate_ex(ARDENT_DRBG_CTX* ctx,
 
 	// Cleanup state and temp
 	ardent_cleanse(buffer, SEED_BYTE_LENGTH+1);  // NULL safe
-	memset(H, 0, sizeof(H));                   // Zeroize
+	ardent_zeroize(H, sizeof(H));                // Zeroize
 
 	return rv;
 }
@@ -811,8 +811,13 @@ ARDENT_RESULT drbg_generate(ARDENT_DRBG_CTX* ctx, uint8_t *rand, uint32_t rand_l
 
 		// Cleanup for next iteration
 		ardent_cleanse(entropy, ent_len);
+		entropy = NULL;
+		ent_len = 0;
 		if (!addl_no_free) 
 			ardent_cleanse(addl, addl_len);
+		addl = NULL;
+		addl_len = 0;
+		addl_no_free = 0;
 	} while (gen_needed > 0); // Loop if necessay
 
 	// Zeroize output on failure

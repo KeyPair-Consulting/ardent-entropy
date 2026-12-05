@@ -28,6 +28,12 @@ extern "C" {
  * SEED-SOURCE descriptions and Mode
  * ***********************************************************************************************/
 
+// Max lengths of various inputs (1MB for most)
+#define MAX_ENTROPY_LEN  (1024*1024)
+#define MAX_NONCE_LEN    (1024*1024)
+#define MAX_ADDL_LEN     (1024*1024)
+#define MAX_PERS_LEN      1024
+
 typedef struct ardent_seeding_ctx_st ARDENT_SEEDING_CTX;
 
 // Get a multi-line string containing a description of all the seed sources, one per line; source in ardent_seeding.c

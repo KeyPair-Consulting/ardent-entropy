@@ -77,7 +77,7 @@ void* stub_rdseed_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     RDSEED_CTX *ctx;
     ARDENT_RESULT result;
     size_t full_entropy_sz;
-    uint32_t len;
+    int len;
 
     if (ardent_trace_seed_enabled) {
         TRACE_START;
@@ -129,7 +129,13 @@ void* stub_rdseed_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     }
 
     // Set entropy factors
-    full_entropy_sz = ctx->block_size * ctx->block_count;
+    if (ctx->block_size == 0 || ctx->block_count == 0 ||
+        ctx->block_size > SIZE_MAX / ctx->block_count) {
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdseed' failed startup (block size overflow)");
+        if (errnum) *errnum = ARDENT_R_INVALID_ARG;
+        goto err;
+    }
+    full_entropy_sz = (size_t)ctx->block_size * (size_t)ctx->block_count;
     if (full_entropy_sz < ARDENT_SECURITY_STRENGTH_BITS) {
         LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'rdseed' failed startup (block size check)");
         if (errnum) *errnum = ARDENT_R_INVALID_ARG;
@@ -223,7 +229,11 @@ ARDENT_RESULT stub_rdseed_gather(void *stub_ctx, unsigned char *out, size_t *out
 
     // Calculate gather size
     gather_bits = seed_get_gather_sz((SEED_STUB_INFO*)ctx, nbits);
-    gather_bytes = (gather_bits + 7) >> 3;
+    if (!gather_bits) {
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
+        return ARDENT_R_INVALID_ARG;
+    }
+    gather_bytes = gather_bits / 8 + (gather_bits % 8 != 0);
 
     if (ardent_trace_seed_enabled) {
         ardent_trace_fmt(MODULE_NAME, "%s %lu -> %lu", out?"byte":"size", nbits, gather_bits);
@@ -267,7 +277,7 @@ err:
     }
 
     // Zeroize
-    memset(out, 0, *out_len);
+    ardent_zeroize(out, *out_len);
     *out_len = 0;
 
     return rv;

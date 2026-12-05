@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include "ardent/ardent.h"
 #include "ardent/ardent_error.h"
+#include "../ardent_internal.h"
 
 # ifdef __cplusplus
 extern "C" {
@@ -35,12 +36,6 @@ typedef enum {
 #define DRBG_MAX_BYTES_PER_REQUEST (8192)   // 65536 bits
 #define RBG2_RESEED_MAX_BITS       (1<<17)  // By standard
 #define RBG2_RESEED_MAX_BYTES      (RBG2_RESEED_MAX_BITS>>3)
-
-// Max lengths of various inputs (1MB for most)
-#define MAX_ENTROPY_LEN  (1024*1024)
-#define MAX_NONCE_LEN    (1024*1024)
-#define MAX_ADDL_LEN     (1024*1024)
-#define MAX_PERS_LEN      1024
 
 // Opaque context structure
 typedef struct ardent_drbg_ctx_st ARDENT_DRBG_CTX;

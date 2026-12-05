@@ -52,13 +52,13 @@ typedef struct ring_split_st {
 EXPORT_VISIBILITY_HIDDEN
 size_t ring_count(const RING_CTX *ring) 
 {
-    return ring->count;
+    return ring?(ring->count):0;
 }
 
 EXPORT_VISIBILITY_HIDDEN
 size_t ring_space(const RING_CTX *ring)
 {
-    return ring->capacity - ring_count(ring);
+    return ring?(ring->capacity - ring_count(ring)):0;
 }
 
 static inline RING_SPLIT ring_split(const RING_CTX *ring,
@@ -110,10 +110,10 @@ static inline void ring_zero(RING_CTX *ring,
 {
     RING_SPLIT s = ring_split(ring, pos, len);
 
-    memset(ring->buffer + s.index, 0, s.first);
+    ardent_zeroize(ring->buffer + s.index, s.first);
 
     if (s.second)
-        memset(ring->buffer, 0, s.second);
+        ardent_zeroize(ring->buffer, s.second);
 }
 
 #ifdef FIPS_OPTEST
@@ -135,6 +135,7 @@ static inline void ring_verify(const RING_CTX *ring)
     assert(ring->write_pos == ((ring->read_pos + ring_count(ring)) & ring->mask));
 }
 #endif
+
 /* ***********************************************************************************************
  * ***********************************************************************************************
  * Ring API
@@ -195,8 +196,8 @@ void ring_flush(RING_CTX *ring)
 
 EXPORT_VISIBILITY_HIDDEN
 ARDENT_RESULT ring_enqueue(RING_CTX *ring,
-                         const uint8_t *restrict src,
-                         size_t len)
+                           const uint8_t *restrict src,
+                           size_t len)
 {
     if (!ring || !src || len == 0)
         return ARDENT_R_INVALID_ARG;
@@ -222,8 +223,8 @@ ARDENT_RESULT ring_enqueue(RING_CTX *ring,
 
 EXPORT_VISIBILITY_HIDDEN
 ARDENT_RESULT ring_dequeue(RING_CTX *ring,
-                         uint8_t *restrict dst,
-                         size_t len)
+                           uint8_t *restrict dst,
+                           size_t len)
 {
     if (!ring || !dst || len == 0)
         return ARDENT_R_INVALID_ARG;

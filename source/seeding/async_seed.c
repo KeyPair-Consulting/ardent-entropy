@@ -248,7 +248,7 @@ ARDENT_RESULT async_seed_gather(ASYNC_CTX *ctx, unsigned char *out, size_t *out_
 
     // Calculate gather size
     gather_bits = seed_get_gather_sz(ctx->source_info, nbits);
-    gather_bytes = (gather_bits + 7) >> 3;
+    gather_bytes = gather_bits / 8 + (gather_bits % 8 != 0);
     if (!gather_bytes) {
         LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
         return ARDENT_R_INVALID_ARG;
@@ -316,7 +316,7 @@ err:
     }
 
     // Zeroize
-    memset(out, 0, *out_len);
+    ardent_zeroize(out, *out_len);
     *out_len = 0;
 
     return rv;

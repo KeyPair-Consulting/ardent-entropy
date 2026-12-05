@@ -28,6 +28,7 @@ DEFINE_STACK_OF(char)
 #include "seed_control.h"
 #include "seed_sources.h"
 #include "async_seed.h"
+#include "../ardent_internal.h"  // ENTROPY and NONCE Size defs
 
 /* ************************************************************************************************
  * ***********************************************************************************************
@@ -304,15 +305,15 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
                                 unsigned char **out, size_t *out_len, 
                                 size_t nbits, int validated)
 {
-    ARDENT_RESULT    rv = ARDENT_R_SUCCESS;
+    ARDENT_RESULT  rv = ARDENT_R_SUCCESS;
     SEED_STUB     *source = NULL;
     unsigned char *buffer = NULL;
     size_t         buf_len[SEED_COUNT_MAX] = { 0 };
     size_t         buf_total = 0, accum = 0;
+    size_t         input_limit = validated ? MAX_ENTROPY_LEN : MAX_ADDL_LEN;
     uint32_t       idx = 0;
     uint32_t       hardware = 0;
 
-//    uint32_t       gather_state[SEED_COUNT_MAX] = { 0 };
     uint32_t       successful = 0;
 
     if (ardent_trace_seed_enabled) {
@@ -343,12 +344,14 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
         rv = async_seed_gather(source->seed_ctx, NULL, &buf_len[idx], nbits);
         if (!rv) {
             successful++;
-            if (buf_len[idx] > SIZE_MAX - buf_total) {
+            // Keep the aggregate within the downstream DRBG input limit.
+            // buf_total remains <= input_limit, so this subtraction is safe.
+            if (buf_len[idx] > input_limit - buf_total) {
                 rv = ARDENT_R_INVALID_ARG;
+                LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
                 goto err;
             }
             buf_total += buf_len[idx];
-            // gather_state[idx]++;
         }
         idx++;
         source++;
@@ -369,7 +372,7 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
 
     // Each source was asked for nbits, and added at least that to buf_total on success.
     // So if true, then at least one responded with available entropy
-    if (buf_total < (nbits>>3)) {
+    if (buf_total < (nbits / 8 + (nbits % 8 != 0))) {
         if (!validated) {
             *out_len = 0;
             *out = NULL;
@@ -443,7 +446,7 @@ ARDENT_RESULT seed_control_gather(SEED_CONTROL_CTX *ctx,
     // incremented on success.  So accum is set to the amount of bits gathered from one 
     // or more (N) sources, and contains (N * nbits) of qualified entropy, although the
     // actual number of bits may be very large if using low entropy sources.
-    if (accum < (nbits>>3)) {
+    if (accum < (nbits / 8 + (nbits % 8 != 0))) {
         rv = ARDENT_R_SEED_CONTROL_FATAL;
         LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
         goto err;
@@ -476,7 +479,7 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
     SEED_STUB  *seed = NULL;
     uint32_t   *seed_cnt = NULL;
     void       *handle = NULL;
-    int32_t     ring_sz;
+    uint32_t    ring_sz;
     char        key_start[LOOKUP_KEY_LENGTH/2];
     char        act_key[LOOKUP_KEY_LENGTH];
     char        val_key[LOOKUP_KEY_LENGTH];
@@ -554,9 +557,9 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
                 return ARDENT_R_NO_SLOTS;
             }
             seed = &ctx->valid[*seed_cnt];
-            if (def->force_hardware || (hard_value && !strncmp(hard_value, "1", 1))) {
-                seed->hardware_source = 1;
-            }
+            seed->hardware_source =
+                def->force_hardware ||
+                (hard_value && !strncmp(hard_value, "1", 1));
         }
         else {
             seed_cnt = &ctx->a_count;
@@ -568,8 +571,8 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
         }
 
         if (ring_value) {
-            ring_sz = strtol(ring_value, NULL, 10);
-            if (ring_sz <= 0 || ring_sz > INT32_MAX) {
+            if (!parse_uint32(ring_value, &ring_sz) ||
+                ring_sz == 0 || ring_sz > INT32_MAX) {
                 LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_RING_INVALID_SIZE);
                 return ARDENT_R_RING_INVALID_SIZE;
             }
@@ -591,7 +594,12 @@ static ARDENT_RESULT load_params(void* prov_ctx, SEED_CONTROL_CTX *ctx)
                                 &rv);
         if (!handle) {
             LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
-            LOG_FORMATTED_ERROR(ctx->logging, MODULE_NAME, "Failed to initialize seed source '%s'.", def->desc);
+            LOG_FORMATTED_ERROR(ctx->logging, MODULE_NAME,
+                            "Failed to initialize seed source '%s'.", def->desc);
+
+            if (ctx->req_all_sources && seed_cnt == &ctx->v_count)
+                return rv;
+
             rv = ARDENT_R_SUCCESS;
             continue;
         }

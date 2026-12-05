@@ -101,7 +101,8 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     EXTERNAL_CTX *ctx;
     ARDENT_RESULT rv = ARDENT_R_SUCCESS;
     size_t full_entropy_sz;
-    size_t len;
+    const char *source_name;
+    int len;
 
     if (ardent_trace_seed_enabled) {
         TRACE_START;
@@ -184,10 +185,16 @@ void* stub_extern_new(void* prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     }
 
     // Set name
+    source_name = ctx->ext_stub->get_name_fn(ctx->ext_ctx);
+    if (!source_name || source_name[0] == '\0') {
+        LOG_SIMPLE_ERROR(logging, MODULE_NAME, "Seed source 'external' failed startup (invalid source name)");
+        if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
+        goto err;
+    }
     len = snprintf(ctx->name, sizeof(ctx->name),
                 "%s (%s)",
                 base_name,
-                ctx->ext_stub->get_name_fn(ctx->ext_ctx));
+                source_name);
     if (len < 0) {
         LOG_FORMATTED_ERROR(logging, MODULE_NAME, "Unable to format source name for ID#%d", ctx->idx);
         if (errnum) *errnum = ARDENT_R_SEED_INIT_FAIL;
@@ -224,6 +231,8 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
 {
     EXTERNAL_CTX *ctx = (EXTERNAL_CTX *)stub_ctx;
     ARDENT_RESULT rv = ARDENT_R_SUCCESS;
+    size_t out_capacity = 0;
+    size_t returned_len;
     size_t gather_bits, gather_bytes;
     uint32_t start_us;
 
@@ -261,9 +270,16 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
         return ARDENT_R_INVALID_ARG;
     }
 
+    // Cache the requested output size
+    out_capacity = *out_len;
+
     // Calculate gather size
     gather_bits = seed_get_gather_sz((SEED_STUB_INFO*)ctx, nbits);
-    gather_bytes = (gather_bits + 7) >> 3;
+    if (!gather_bits) {
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, ARDENT_R_INVALID_ARG);
+        return ARDENT_R_INVALID_ARG;
+    }
+    gather_bytes = gather_bits / 8 + (gather_bits % 8 != 0);
 
     if (ardent_trace_seed_enabled) {
         ardent_trace_fmt(MODULE_NAME, "%s %lu -> %lu", out?"byte":"size", nbits, gather_bits);
@@ -285,19 +301,28 @@ ARDENT_RESULT stub_extern_gather(void *stub_ctx, unsigned char *out, size_t *out
     if (ardent_profile_enabled) {
         start_us = seed_stub_profile_now_us();
     }
-    rv = ctx->ext_stub->gather_fn(ctx->ext_ctx, out, out_len, nbits);
-    if (ardent_profile_enabled) {
-        seed_stub_profile_update((SEED_STUB_INFO *)ctx, seed_stub_profile_now_us() - start_us,
-            (uint32_t)*out_len);
-    }
+    returned_len = gather_bytes;
+    rv = ctx->ext_stub->gather_fn(ctx->ext_ctx, out, &returned_len, nbits);
     if (rv) {
         LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME, "Seed source 'external' gather failed");
         LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
         goto err;
     }
 
+    if (returned_len != gather_bytes) {
+        rv = ARDENT_R_ERROR_RETRIEVING_ENTROPY;
+        LOG_SIMPLE_ERROR(ctx->logging, MODULE_NAME,
+                         "Seed source 'external' returned an unexpected gather length");
+        LOG_ARDENT_ERROR(ctx->logging, MODULE_NAME, rv);
+        goto err;
+    }
+
     // Success
-    *out_len = gather_bytes;
+    *out_len = returned_len;
+    if (ardent_profile_enabled) {
+        seed_stub_profile_update((SEED_STUB_INFO *)ctx, seed_stub_profile_now_us() - start_us,
+            (uint32_t)returned_len);
+    }
     return ARDENT_R_SUCCESS;
 
 err:
@@ -308,7 +333,7 @@ err:
     }
 
     // Zeroize
-    memset(out, 0, *out_len);
+    ardent_zeroize(out, out_capacity);
     *out_len = 0;
 
     // Set state to ERROR only if fatal error
@@ -325,6 +350,8 @@ uint32_t stub_extern_get_state(void* stub_ctx)
     if (ardent_trace_seed_enabled) {
         TRACE_START;
     }
+    if (!ctx || ctx->state == ARDENT_RAND_STATE_ERROR)
+        return ARDENT_RAND_STATE_ERROR;
     return ctx->ext_stub->get_state_fn(ctx->ext_ctx);
 }
 
