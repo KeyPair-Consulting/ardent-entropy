@@ -27,6 +27,15 @@ extern "C" {
 typedef struct ring_ctx_st RING_CTX;
 
 /**
+ * Synchronization and lifetime contract:
+ * The ring buffer provides no internal synchronization. The owner of the ring
+ * is responsible for serializing concurrent access to all operations, including
+ * enqueue, dequeue, count, space, and flush, using a shared synchronization
+ * mechanism. The owner must ensure all users have stopped accessing the ring
+ * before freeing it. This is not a lock-free producer/consumer queue.
+ */
+
+/**
  * Create a new ring buffer context
  * @param ctx Dbl-Pointer to a ring buffer structure to be created
  * @param size The number of bytes (size-1) that can be stored in the ring.  Must be a power-of-2.

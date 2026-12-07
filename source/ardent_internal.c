@@ -19,6 +19,7 @@
 #include <string.h>
 #include <errno.h>
 
+#include "openssl/crypto.h"  // For OPENSSL_cleanse
 #include "ardent/ardent.h"
 #include "ardent_internal.h"
 
@@ -41,7 +42,7 @@ void  ardent_zeroize(void* ptr, size_t size)
 {
 	if (!ptr)
 		return;
-	memset(ptr, 0, size);
+	OPENSSL_cleanse(ptr, size);
 }
 
 EXPORT_VISIBILITY_DEFAULT

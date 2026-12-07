@@ -42,17 +42,29 @@ extern "C" {
 
 /* Allocate and return an opaque context structure or NULL and error number set */
 typedef void*       (*stub_new_fn)       (void* prov_ctx, uint32_t idx, ARDENT_RESULT* errnum);
-/* Free the opaque context structure */
+/* Free only the opaque source context and source-owned resources. Stop all
+ * source-created workers before returning; callback code may then be unloaded.
+ */
 typedef void        (*stub_free_fn)      (void* ctx);
-/* Return the simple "pretty" name for the source (e.g. "jitter" or "vendor-jitter") */
+/* Return a non-NULL, nonempty, NUL-terminated source name (e.g. "jitter" or
+ * "vendor-jitter"). The string is source-owned and must remain valid while
+ * the caller reads it; the caller does not free it.
+ */
 typedef const char* (*stub_get_name_fn)  (void* ctx);
 /* Get state of the source; return BOOL if OK;  return errornum in argument of NOT OK */
 typedef uint32_t    (*stub_get_state_fn) (void* ctx);
 /* 
  * Gather entropy and return nbits worth of entropy in the provided 'out' array. The Stub
  * calculates how much raw entropy to gather based on the request size.  In all cases, the
- * number of gatehred bytes (and thge length of the array to hold them) will be returned in 
- * 'out_len'.  If the 'out' ptr is not provided, no gather is performed.
+ * number of gathered bytes will be returned in 'out_len'. If 'out' is NULL,
+ * no gather is performed and 'out_len' receives the required buffer size.
+ * With non-NULL 'out', '*out_len' on entry is the writable capacity in bytes.
+ * The callback must not write beyond that capacity or report a larger length.
+ * Output storage remains caller-owned: do not free, resize, retain, or access
+ * it after the callback returns. On success, provide the complete raw material
+ * required for nbits and report its exact byte count; incomplete gathers must
+ * return an error. The provider wrapper rejects non-exact successful lengths.
+ * The caller owns the length pointer as well; do not retain it after return.
  */
 typedef ARDENT_RESULT (*stub_gather_fn)  (void* ctx, unsigned char* out, size_t* out_len, size_t nbits);
 

@@ -162,7 +162,7 @@ EXPORT_VISIBILITY_HIDDEN
 int sha2_zeroize(SHA2_CTX* ctx)
 {
    if (!ctx) return 0;
-   memset(ctx, 0, sizeof(SHA2_CTX));
+   ardent_zeroize(ctx, sizeof(SHA2_CTX));
    return 1; 
 }
 

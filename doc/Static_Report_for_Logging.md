@@ -1,181 +1,75 @@
-# Static Analysis Report — Logging Refactor Resolution Notes
+# Static Analysis Report — Logging
 
-**Status:** Provider-owned logging context refactor implemented; pending user
-inspection and approval. Historical singleton findings below are superseded by
-current source, not runtime-validated closure claims.
-**Scope:** Logging implementation and documented provider ownership/API
-integration. No new cross-subsystem analysis was started.
-**Verification:** Source and current changes inspected for this documentation
-update. No build, test, or diagnostic scan was performed. The previous report's
-diagnostic result applies only to its earlier source snapshot.
+**Review date:** 2026-12-04.
+**Status:** Current context refactor verified by source inspection; historical singleton findings superseded where stated. No source fixes assigned or runtime closure claimed.
+**Scope:** Logger, dummy/stderr/syslog/external sinks, public ABI, provider/self-test/seeding/DRBG borrowing, examples, build selection and current logging tests. Cross-subsystem analysis is now authorized and completed in the companion report.
+**Verification:** Static inspection only; no configure, build, application or test execution. Earlier snapshot diagnostics are not current build evidence.
 
-## Current lifecycle and contract
+## Current Lifecycle and Source Contracts
 
-- [source/ardent_provider.c](../source/ardent_provider.c) owns
-  `ARDENT_LOGGING_CTX`. Immediately after loading core functions it creates an
-  early provider shell, calls `ardent_logging_new()`, and gives self-test state
-  a borrowed pointer. This precedes BIO/library-context setup and self-tests.
-  Teardown stops dependent users, emits the final provider message, then calls
-  `ardent_logging_free()`; the logger is not a process-global singleton.
-- [source/logging/ardent_logging.c](../source/logging/ardent_logging.c) creates
-  the mutex eagerly. Registration is private to construction of an unpublished
-  context. Configuration and the published sink set remain immutable; logging
-  reads the OpenSSL core configuration file only, with no logging environment
-  overrides or prestart target.
-- Every requested sink is attempted before the single final sink-startup check
-  `any_requested && !any_started`. That condition fails construction; no
-  requested sinks is valid. Some failures are tolerated if another sink starts.
-  Allocation, mutex, configuration lookup, and pointer-preaccess failures can
-  also fail construction independently. Failed construction calls logger free.
-- `ardent_log()`, `ardent_log_data()`, and `ardent_get_sinks_descs()` take an
-  explicit logger context. NULL/sinkless logging is a no-op. Writes and
-  descriptions use its mutex; every text sink receives a fresh `va_list`.
-  Callers must stop all logging users before free; the mutex does not make stale
-  borrowed pointers safe. Same-logger callback recursion is outside the contract.
-- [include/ardent/ardent.h](../include/ardent/ardent.h) defines the breaking
-  external logger `SINK_FUNCTIONS` ABI: `new_fn(prov_ctx)` returns an instance,
-  `free_fn(sink_ctx)` destroys it, and all metadata/text/binary callbacks receive
-  that instance. External logger binaries must be updated and rebuilt. See the
-  updated instance-based example in
-  [example/external_logging/external_logging.c](../example/external_logging/external_logging.c).
-- Internal seeding/controller/async and DRBG constructors borrow the logger.
-  Built-in entropy stub contexts cache it via `ardent_provider_get_logging()`
-  in private state, preserving the external entropy `STUB_FUNCTIONS` signature
-  and shared metadata ABI. See [SEEDING.md](../SEEDING.md).
-- The parent updated the
-  [external entropy example](../example/external_entropy/external_entropy.c)
-  to pass a NULL logger because the unchanged external entropy ABI provides
-  neither a borrowed logger argument nor logger access. Those example logging
-  calls are no-ops; the provider-side external wrapper retains and uses its
-  borrowed provider logger.
-- The dummy sink and sink-pointer preaccess ASLR workaround are explicitly
-  retained. They were neither removed nor tested during this update; the
-  historical workaround rationale is not a new validated ASLR conclusion.
+- [Provider shell and logger creation](../source/ardent_provider.c#L445-L460) follows core-function loading and precedes BIO, child library-context setup and self-tests. Self-test parameters borrow the logger. [Seeding creation](../source/ardent_provider.c#L488-L501) passes it onward. [Normal teardown](../source/ardent_provider.c#L351-L378) stops seeding, finalizes debug, frees provider BIO/self-test/library-context resources, emits the last provider message, then frees the logger.
+- [Logger construction](../source/logging/ardent_logging.c#L229-L301) allocates an eager context mutex; [registration](../source/logging/ardent_logging.c#L78-L116) is private to unpublished construction. There is no live sink registration/removal or logging reload API. [Activation configuration](../source/logging/ardent_logging.c#L341-L376) is constructor-local core configuration, not logging environment overrides. Sink levels/strings are per-instance.
+- All requested sinks are attempted before `any_requested && !any_started`. No requested sinks yields a valid sinkless logger; some failed sinks are tolerated if another starts. Allocation, mutex, configuration and preaccess failure can independently fail construction. Failure cleans the unpublished context. Partial success can leave startup errors on the OpenSSL queue; this is the explicit policy, not silent rollback.
+- [Text writes](../source/logging/ardent_logging.c#L407-L426) restart `va_list` for each sink. [Binary writes](../source/logging/ardent_logging.c#L429-L445) reject NULL data with nonzero length. NULL/sinkless logging is a no-op. [Descriptions](../source/logging/ardent_logging.c#L384-L405) clear/rewrite the caller buffer, use bounded remaining capacity and force termination. The API requires 1024 bytes; it offers no length parameter or truncation result.
+- [The public ABI](../include/ardent/ardent.h#L114-L133) has instance-returning `new_fn(prov_ctx)`, `free_fn(sink_ctx)`, and context-taking metadata/text/data callbacks. This breaks the older singleton logger callback ABI; plugins must be migrated/rebuilt. It does not add a logger argument to the external entropy ABI.
+- [External loading](../source/logging/sink_extern.c#L136-L180) checks loader/symbol results and all six slots, copies the table and requires a non-NULL instance. [Cleanup](../source/logging/sink_extern.c#L117-L134) frees the external instance before unloading, then releases owned filepath/symbol strings and wrapper. The reported sink name is the owned filepath basename; external `name_fn` is required but is not used as the wrapper name. [Level filtering](../source/logging/sink_extern.c#L189-L215) uses the stricter host/plugin threshold.
 
-## Historical findings — current source resolution status
+## Historical Findings — Current Resolution
 
-Original numbering and severity identify the earlier findings, not a new
-severity analysis. Old line locations and singleton-era evidence are stale.
+Original numbering below preserves traceability, not the earlier severity assertions.
 
-### 1. High — Logging mutex uses unsynchronized lazy initialization
+1. **Lazy singleton mutex:** Replaced by [eager per-context mutex construction](../source/logging/ardent_logging.c#L244-L254). No lazy logging-global lock remains.
+2. **Concurrent global registration/shutdown:** Replaced by private unpublished registration and [owner-controlled free](../source/logging/ardent_logging.c#L305-L334). The replacement does not support arbitrary concurrent free/use.
+3. **Broken sink description offsets:** [Bounded formatter](../source/logging/ardent_logging.c#L384-L405) replaces old offset arithmetic. Truncation is safe for the documented buffer size, but not reported.
+4. **Incomplete external callback validation:** [Six-slot validation](../source/logging/sink_extern.c#L163-L176) is implemented; ABI version/size negotiation is not.
+5. **Static external handle/table lifetime:** [Per-instance cleanup](../source/logging/sink_extern.c#L117-L180) releases callbacks before `dlclose()`, including constructor errors.
+6. **Length-derived binary allocation overflow:** [Stderr binary formatting](../source/logging/sink_stderr.c#L131-L161) and [syslog formatting](../source/logging/sink_syslog.c#L123-L153) now use a 68-byte hex buffer and checked `asprintf()` prefix allocation.
+7. **Unsafe variable-size `sprintf()` offsets:** Fixed-size fragment calls remain; at most 32 bytes produce 64 hex characters, or first/last 16 produce 64 plus a three-character ellipsis and terminator, fitting 68 bytes. Do not report that every `sprintf()` was removed.
+8. **Mutable global levels/pathnames:** Replaced by sink instance state and copied external strings. Existing published configuration is immutable.
+9. **Stale activation flags on repeated init:** Fresh [constructor-local activation variables](../source/logging/ardent_logging.c#L231-L252) prevent inheritance between loggers.
+10. **Ambiguous partial initialization:** [All-sinks-attempted/final-success policy](../source/logging/ardent_logging.c#L265-L301) is now explicit. Remaining sinks are intentionally retained on partial success.
 
-**Status:** Superseded by context-owned eager initialization.
+## Conditional Risks and API Preconditions
 
-`ardent_logging_new()` creates the mutex before publishing the logger.
-`ardent_logging_free()` releases sinks under that mutex and then frees the mutex
-and context. The old lazy global mutex and init/fini lifecycle are gone. User
-inspection of dependent-user shutdown ordering remains pending.
+### L1. High if owner lifetime is violated — A mutex is not a borrowed-pointer lifetime guard
 
-### 2. High — Sink registration and shutdown are unsynchronized
+The [free contract](../source/logging/ardent_logging.c#L315-L334) requires stopping all users first. Writes/descriptions inspect context state before locking; destruction frees both mutex and context. Concurrent free/write, or callbacks retaining a logger past provider teardown, violate this contract and can access reclaimed memory. Normal provider ordering is correct for conforming users; this is not an unresolved lazy-singleton defect.
 
-**Status:** Superseded by private construction and explicit owner lifetime.
+External `free_fn` must stop plugin-owned threads. The host cannot establish that property by checking function slots. Debug global reload can still race with [tracing under the logger mutex](../source/logging/ardent_logging.c#L416-L418); its lifetime risk belongs to the [debug report](Static_Report_for_Debug.md), not an independent logger registration race.
 
-`ardent_log_add_sink()` is static and only called while the logger is unpublished;
-there is no live registration/removal API. Free serializes sink release under the
-same mutex used for writes/descriptions. The provider must stop dependent users
-before free; no arbitrary concurrent destruction contract is claimed.
+### L2. Medium — Same-logger callback recursion can deadlock on POSIX
 
-### 3. High — Sink description formatting is broken
+[Writes](../source/logging/ardent_logging.c#L415-L425), descriptions and [sink free callbacks](../source/logging/ardent_logging.c#L317-L327) run under the logger mutex. A plugin callback that recursively logs through the same context re-enters the default [POSIX mutex](../source/thread/arch/thread_posix.c#L100-L110), which is not recursive. Windows critical sections have different recursion semantics. No current built-in callback directly recurses into `ardent_log()`; arbitrary callback recursion/cross-logger lock cycles remain API-precondition risks.
 
-**Status:** Source fix recorded; runtime validation pending.
+**Direction:** State non-reentrancy/lifetime requirements for callbacks or design callbacks outside the lock with explicit snapshot lifetime protection.
 
-`ardent_get_sinks_descs(ctx, buffer)` clears the caller's buffer and uses bounded
-`snprintf()` with remaining capacity, ending with a terminator. The caller must
-provide `ARDENT_MAX_SINK_DESC_LEN` bytes. The API rewrites descriptions; it does
-not return required length or a truncation status.
+### L3. Medium — Callback presence is not binary compatibility or isolation
 
-### 4. Medium — External sink contract is only partially validated
+The [six-pointer table](../include/ardent/ardent.h#L119-L133) has no size/version tag. An old/incompatible in-process library can pass non-NULL checks yet have wrong signatures/layout. Callback levels, readable data lengths and callback behavior remain trusted. Required `name_fn` validation does not validate the returned name's contents. Define ABI negotiation separately from this completed refactor; do not treat the loader as a sandbox.
 
-**Status:** Required-callback validation implemented; ABI migration required.
+### L4. Low/Medium — Output delivery and level validity are not reported
 
-[source/logging/sink_extern.c](../source/logging/sink_extern.c) checks loader and
-symbol lookup results and all six required callbacks before invoking `new_fn`.
-It copies the table and rejects a NULL instance. This is not version negotiation
-or a guarantee that an old binary with a different layout is compatible.
+[Stderr text/data](../source/logging/sink_stderr.c#L114-L161) discard final `fprintf()` status. Binary allocation failure drops the record. [Syslog](../source/logging/sink_syslog.c#L107-L153) has no delivery acknowledgement. Public write functions return void. These are observability limits, not proof of memory corruption. [Level parser](../source/logging/ardent_logging.c#L119-L143) maps invalid strings to FATAL; callers must supply a valid `LogLevel`, since write paths do not validate the enum range. Numeric 0–7 levels match the syslog priorities; no `openlog()`/`closelog()` ownership claim is made.
 
-### 5. Medium — External sink shutdown and library lifetime are unsafe
+## Essential Startup Workaround — Preserved
 
-**Status:** Instance-owned cleanup implemented; runtime validation pending.
+The [developer note](../source/logging/ardent_logging.c#L17-L32), [dummy-first sink ordering](../source/logging/CMakeLists.txt#L21-L26), [complete dummy callback table](../source/logging/sink_dummy.c), and [pointer-preaccess function](../source/logging/ardent_logging.c#L165-L225) are retained. Construction calls preaccess even with no requested sinks, and fails if null-device opening/output/close fails. The dummy is deliberately not registered as a caller-visible sink.
 
-The external wrapper owns its handle, copied callback table, external instance,
-and copied configuration strings. Cleanup calls external `free_fn` before
-`dlclose()`, then releases strings and wrapper state. Constructor error paths
-use the same cleanup. The legacy static handle/table/filename lifecycle is gone.
+The note records historical ASLR-correlated startup behavior and a required workaround. Static inspection neither establishes its root cause nor validates removal. The CMake source-list ordering and observed pointer-output operations are recorded as current invariants, not a guarantee of linker section placement or every optimization's behavior. Do not remove or simplify this workaround without dedicated regression evidence.
 
-### 6. Medium — Binary sink formatting has integer and allocation-size risks
+## Public Imports and Contextless Paths
 
-**Status:** Historical length-derived hex allocation removed.
+[Reason lookup](../source/ardent_error.c#L134-L140) and [level parsing](../source/logging/ardent_logging.c#L119-L143) are explicitly default-visible again. [The utility](../app/ardent_utility.c#L502-L509) directly imports reason lookup while [its build](../app/CMakeLists.txt#L24-L36) compiles allocator/integrity/SHA2/HMAC sources locally. [The external logger example](../example/external_logging/external_logging.c#L67-L72) imports core parameter access and level parsing and [links the provider](../example/CMakeLists.txt#L40-L55). Hiding those public helpers would break these direct consumers; current restored exports avoid that specific mismatch.
 
-[source/logging/sink_stderr.c](../source/logging/sink_stderr.c) and
-[source/logging/sink_syslog.c](../source/logging/sink_syslog.c) use a 68-byte hex
-buffer: up to 32 bytes in full, otherwise the first and last 16 bytes separated
-by an ellipsis. The final module/label prefix is allocated by `asprintf()` with
-failure checked. The old `bytes_len * 2` allocation estimate is no longer used.
-This records the source change, not tested boundary behavior.
+The [external entropy example](../example/external_entropy/external_entropy.c#L64-L79) still imports a now-hidden trace-enabled global. Its NULL logger calls are no-ops, but still require a linkable `ardent_log()` symbol. This is distinct from preserving the external entropy callback ABI; see [cross-subsystem exposure findings](Static_Report_for_Cross_Subsystem.md).
 
-### 7. Medium — Unchecked `sprintf()` can corrupt sink formatting
+[SHA2 metadata](../source/crypto/sha2.c#L277-L293) and [SHA3 metadata](../source/crypto/sha3_jent_wrapper.c#L116-L143) correctly use the OpenSSL error queue without a logger. Reason lookup has no logging side effect.
 
-**Status:** Historical variable-size allocation/offset evidence superseded.
+## Coverage Gaps — Tests Inspected, Not Run
 
-The sinks still use `sprintf()` for fixed-size hex fragments, but their loop
-bounds limit output to 32 bytes plus optional ellipsis within the 68-byte buffer.
-Prefix/label formatting uses `asprintf()` instead of estimated offsets into an
-allocation. No blanket claim that all `sprintf()` calls were removed, or runtime
-formatting validation occurred, is made.
+- [Syslog test](../test/logging/test_logging.c#L64-L95) inspects new bytes in the configured system log; it depends on readable system logging setup. [Stderr/no-sink/isolation/level tests](../test/logging/test_logging.c#L97-L185) largely assert load/unload success, not captured filtering/output or cross-context message routing.
+- [External-invalid test](../test/logging/test_logging.c#L187-L201) expects partial startup, not failure when the only requested sink fails. [External-valid](../test/logging/test_logging.c#L203-L221) skips with external loading disabled.
+- **Confirmed coverage defect:** [buffer-formatting test](../test/logging/test_logging.c#L223-L238) only creates arrays/checks their sizes; it calls no sink or binary logger. [Liveness test](../test/logging/test_logging.c#L240-L257) prints its own expected message rather than asserting captured sink output.
+- [ASLR-repeat test](../test/logging/test_logging.c#L259-L274) loads/unloads eight times in one process. It is useful startup exercise, not randomized multi-process/optimizer/platform regression coverage or proof of the workaround's cause.
 
-### 8. Medium — Sink configuration globals are mutable and unsynchronized
-
-**Status:** Replaced by immutable per-instance configuration.
-
-Levels and external filepath/symbol data belong to sink instances. Core file
-parameters are read during construction; external strings are copied into owned
-storage. Logging has no environment override or live configuration reload path.
-Independent logger construction does not mutate another logger's sink settings.
-
-### 9. Low — Activation flags remain stale across repeated initialization
-
-**Status:** Superseded by fresh constructor-local activation state.
-
-Each `ardent_logging_new()` starts all activation flags at zero and loads core
-parameters for that construction. Omitted options cannot inherit another
-logger's activation flags. There is no repeated global init/reload operation.
-
-### 10. Low — Partial logging initialization leaves sinks active
-
-**Status:** Explicit partial-success policy replaces historical ambiguity.
-
-Every requested sink is attempted. The final check fails only when some were
-requested and none started; a successful sink is retained when another fails.
-No requested sinks produces a valid sinkless context. Any constructor failure
-frees the unpublished context. Startup failures still produce diagnostics and
-OpenSSL error-queue entries even when partial success is accepted.
-
-## Contextless error and indicator paths
-
-- [source/ardent_error.c](../source/ardent_error.c):
-  `ardent_get_reason_string()` has no logging side effect, including for
-  out-of-range reasons.
-- **Implemented by source inspection; runtime unvalidated:** The parent updated
-  contextless SHA2/SHA3 `get_params` callbacks to report parameter-setting errors
-  through `ERR_raise_data(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER, ...)`
-  on the OpenSSL error queue, not a logger.
-  [source/crypto/sha2.c](../source/crypto/sha2.c) and
-  [source/crypto/sha3_jent_wrapper.c](../source/crypto/sha3_jent_wrapper.c)
-  contain no legacy logger calls in their parameter getters. No C source was
-  changed in this documentation-only task.
-
-## Inspection and approval pending
-
-**Existing shutdown prerequisite to inspect:** `async_seed_free()` still ignores
-the native thread-join return value. The normal joined-worker path stops users
-before logger destruction, but join-failure handling remains a separate seeding
-lifecycle issue. This refactor does not change that shutdown contract.
-
-1. User inspection/approval of provider ownership, borrowed-pointer shutdown
-   ordering, immutable configuration, and partial sink-startup policy.
-2. User inspection of external logger ABI migration and shared-library cleanup.
-3. Retain the dummy sink and pointer-preaccess workaround. No builds, tests,
-   diagnostic scans, or workaround testing were performed for this update.
-4. Cross-subsystem interaction analysis remains deferred; lifecycle references
-   only were updated in
-  [Static_Report_for_Cross_Subsystem.md](Static_Report_for_Cross_Subsystem.md).
+Needed validation: captured text/binary boundary output (0/1/16/32/33/large), description capacity, multi-sink `va_list` consumption, all-requested-failed versus partial success, callback migration/invalid slots, constructor allocation failures, callback shutdown, controlled recursion and debug reload while logging. Provider/global-state interaction and native join-failure handling are addressed in the [cross-subsystem](Static_Report_for_Cross_Subsystem.md) and [thread](Static_Report_for_Thread.md) reports.

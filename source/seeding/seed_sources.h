@@ -105,14 +105,34 @@ typedef struct {
 static inline
 uint32_t seed_get_gather_sz(const SEED_STUB_INFO *info, size_t nbits)
 {
-    // Calculate gather size and with bounds checking (block-size .. UINT32_MAX)
-    size_t gather_sz;
-    gather_sz = (info->full_entropy)?nbits:(size_t) (nbits / info->entropy_per_bit);
+    uint32_t gather_sz;
+
+    if (!info || nbits > UINT32_MAX)
+        return 0;
+
+    if (info->full_entropy) {
+        gather_sz = (uint32_t)nbits;
+    } else {
+        double density = info->entropy_per_bit;
+        double required;
+
+        /* Also rejects NaN, infinity, zero, and negative density. */
+        if (!(density > 0.0 && density <= 1.0))
+            return 0;
+
+        required = (double)nbits / density;
+        if (!(required >= 0.0 && required <= (double)UINT32_MAX))
+            return 0;
+
+        gather_sz = (uint32_t)required;
+        if ((double)gather_sz < required)
+            ++gather_sz;
+    }
+
     if (gather_sz < info->block_size)
         gather_sz = info->block_size;
-    if (gather_sz > UINT32_MAX)
-        return 0;  // Too many 
-    return (uint32_t) gather_sz;
+
+    return gather_sz;
 }
 
 // Get a timestamp in microseconds for profiling purposes

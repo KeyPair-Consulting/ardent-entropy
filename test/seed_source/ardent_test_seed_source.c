@@ -14,6 +14,10 @@
 #define SOURCE_MODE_FAIL_GATHER 3
 #define SOURCE_MODE_FATAL 4
 #define SOURCE_MODE_SHORT_READ 5
+#define SOURCE_MODE_EXACT_CAPACITY 6
+#define SOURCE_MODE_OVERSIZED 7
+#define SOURCE_MODE_NULL_NAME 8
+#define SOURCE_MODE_EMPTY_NAME 9
 
 typedef struct test_seed_source_st {
     char name[32];
@@ -91,6 +95,26 @@ static void *new_short_read(void *prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
     return source_new(SOURCE_MODE_SHORT_READ, prov_ctx, idx, errnum);
 }
 
+static void *new_exact_capacity(void *prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
+{
+    return source_new(SOURCE_MODE_EXACT_CAPACITY, prov_ctx, idx, errnum);
+}
+
+static void *new_oversized(void *prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
+{
+    return source_new(SOURCE_MODE_OVERSIZED, prov_ctx, idx, errnum);
+}
+
+static void *new_null_name(void *prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
+{
+    return source_new(SOURCE_MODE_NULL_NAME, prov_ctx, idx, errnum);
+}
+
+static void *new_empty_name(void *prov_ctx, uint32_t idx, ARDENT_RESULT *errnum)
+{
+    return source_new(SOURCE_MODE_EMPTY_NAME, prov_ctx, idx, errnum);
+}
+
 static void source_free(void *source_ctx)
 {
     TEST_SEED_SOURCE *source = (TEST_SEED_SOURCE *)source_ctx;
@@ -103,6 +127,10 @@ static void source_free(void *source_ctx)
 static const char *source_name(void *source_ctx)
 {
     TEST_SEED_SOURCE *source = (TEST_SEED_SOURCE *)source_ctx;
+    if (source && source->mode == SOURCE_MODE_NULL_NAME)
+        return NULL;
+    if (source && source->mode == SOURCE_MODE_EMPTY_NAME)
+        return "";
     return source ? source->name : "ardent-test-source";
 }
 
@@ -135,6 +163,13 @@ static ARDENT_RESULT source_gather(void *source_ctx,
         return ARDENT_R_SUCCESS;
     }
 
+    /* These modes check the wrapper's advertised request-sized capacity.
+     * The oversized mode writes only within it, then corrupts length metadata.
+     */
+    if ((source->mode == SOURCE_MODE_EXACT_CAPACITY
+         || source->mode == SOURCE_MODE_OVERSIZED) && *out_len != requested)
+        return ARDENT_R_SEED_BUFFER_TOO_SMALL;
+
     if (source->mode == SOURCE_MODE_FAIL_GATHER && source->gather_calls == 0) {
         ++source->gather_calls;
         *out_len = 0;
@@ -160,7 +195,7 @@ static ARDENT_RESULT source_gather(void *source_ctx,
             out[i] = counter_byte(source->position++);
     }
 
-    *out_len = requested;
+    *out_len = source->mode == SOURCE_MODE_OVERSIZED ? SIZE_MAX : requested;
     return ARDENT_R_SUCCESS;
 }
 
@@ -218,4 +253,20 @@ EXPORT_DEFAULT STUB_FUNCTIONS ardent_test_short_read_source = {
     source_gather,
     source_name,
     source_state
+};
+
+EXPORT_DEFAULT STUB_FUNCTIONS ardent_test_exact_capacity_source = {
+    new_exact_capacity, source_free, source_gather, source_name, source_state
+};
+
+EXPORT_DEFAULT STUB_FUNCTIONS ardent_test_oversized_source = {
+    new_oversized, source_free, source_gather, source_name, source_state
+};
+
+EXPORT_DEFAULT STUB_FUNCTIONS ardent_test_null_name_source = {
+    new_null_name, source_free, source_gather, source_name, source_state
+};
+
+EXPORT_DEFAULT STUB_FUNCTIONS ardent_test_empty_name_source = {
+    new_empty_name, source_free, source_gather, source_name, source_state
 };

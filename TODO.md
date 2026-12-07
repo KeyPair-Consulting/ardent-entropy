@@ -4,6 +4,15 @@ Task IDs are stable references; priority sections may be reorganized without cha
 
 ## Features and Fix-up before completion of Release Candidate 1 (RC1)
 
+### STATIC-ANALYSIS — Address all issues in the static analysis reports
+
+The subsystem and cross-subsystem reports in `doc/` capture the current review findings and validation gaps. Use them to guide fixes and verification; keep detailed issue descriptions in the reports rather than duplicating them here.
+
+Status:
+
+- **Status:** Static reviews are available for the cross-subsystem, debug, logging, thread, and seeding areas. Several findings have been resolved by source changes, while remaining work and runtime validation are tracked in the reports.
+- **Next:** Review the reports as a set, prioritize and address remaining findings with relevant owners, then update each report as items are resolved and validate changes with focused tests and supported platform builds.
+
 ### SEED-ASYNC-GATHER — Implement async gather in all `async_seed.c` paths
 
 Currently the provide only operates in synchronous mode (source gather is inline with the entropy request).  This mode will remain an option, but the default operation will be asynchronous, where background threads handle gathing from the sources and the entropy request is fulfilled from a backing ring buffer associated with each source.

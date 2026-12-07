@@ -1,114 +1,107 @@
-# Static Analysis Report — Cross-Subsystem Interaction Candidates
+# Static Analysis Report — Cross-Subsystem Integration
 
-**Status:** Deferred; interaction analysis will begin after all individually scoped subsystem analyses are complete.
-**Scope:** This report collates findings that require inspecting or validating more than one subsystem. It does not itself analyze those external subsystems.
+**Review date:** 2026-12-04.
+**Status:** Authorized interaction analysis completed against current source; no longer a deferred candidate list. Findings are static and source fixes remain unassigned.
+**Scope:** Provider initialization/teardown/core parameters and self-test ownership; debug/logging/thread consumers; seeding/controller/async/ring and built-in/external entropy; Hash-DRBG, SHA2, Jitter SHA3 and HMAC; public headers, CMake, applications/examples and provider/crypto/DRBG/logging/thread/runtime/seed-source test sources.
+**Verification:** No configure, build, application, symbol-table or test execution. CMake Tools configuration is unavailable for this review; existing build directories are not fresh verification. Source/dependency inspection, documentation diagnostics and citation validation do not establish runtime behavior.
 
-**Logging reference update:** Lifecycle/API references below reflect the
-provider-owned logging context refactor, not new interaction analysis or runtime
-validation. No build, test, or diagnostic scan was performed for this update;
-user inspection and approval remain pending.
+## Confirmed Active-Path Findings
 
-## Source: `source/crypto`
+### X1. High — DRBG multi-block ownership violates the controller's output contract
 
-1. **Jitterentropy `SHA3_CTX` layout and lifecycle**
-   - Previously raised while analyzing `source/crypto/sha3_jent_wrapper.c`.
-   - The `sha3_ctx_dup()` concern was removed after `sha3_ctx_dup()` was removed.
-   - Dynamic `sha3_oneshot()` allocation should be rechecked against Jitterentropy allocation/free semantics.
-   - Relevant crypto code: `source/crypto/sha3_jent_wrapper.c`.
+Independently verified: [controller](../source/seeding/seed_control.c#L322-L324) rejects a non-NULL incoming output pointer. [DRBG generation](../source/crypto/drbg.c#L740-L776) requests allocated entropy, then [iteration cleanup](../source/crypto/drbg.c#L812-L824) frees entropy/additional input without resetting pointers. [`ardent_cleanse()`](../source/ardent_internal.c#L39-L52) clears **and frees**, not just wipes. A normal RBG3 request over 32 bytes reaches a second iteration with a dangling entropy pointer, is rejected, then frees it again in final error cleanup. Allocated additional input can also be freed twice. The [RAND adapter](../source/ardent_seeding.c#L337-L349) permits up to 8192 bytes, so the request is supported at the caller boundary.
 
-2. **DRBG and seeding interaction**
-   - Confirm that `seed_control_gather()` returns buffers and lengths matching DRBG expectations.
-   - Confirm entropy and additional-input ownership/lifetime and cleanup semantics.
-   - Logging lifecycle reference: internal seeding/controller/async and DRBG
-     constructors borrow the provider-owned `ARDENT_LOGGING_CTX`; built-in
-     entropy stubs cache it via the provider getter without changing the external
-     entropy ABI. Dependent logging users must stop before logger destruction.
-   - Relevant crypto code: `source/crypto/drbg.c`.
-   - External subsystem: `source/seeding`.
+Full analysis and fix/test direction are in [Seeding finding 1](Static_Report_for_Seeding.md#1-high--drbg-loop-retains-freed-gather-pointers-and-can-double-free); do not duplicate the full source-local analysis here.
 
-3. **OpenSSL parameter and dispatch contracts**
-   - Confirm digest/MAC dispatch signatures, parameter getters/setters, context duplication semantics, and result-length behavior.
-   - Relevant crypto code: `source/crypto/sha2.c`, `source/crypto/sha3_jent_wrapper.c`, `source/crypto/hmac.c`, and `source/crypto/drbg.c`.
+**Coverage mismatch:** [Mechanism-test gather stub](../test/drbg/test_drbg.c#L48-L82) does not reject a non-NULL `*out`; it overwrites the stale pointer with a new allocation. Its [128-byte reproduction tests](../test/drbg/test_drbg.c#L162-L184) can therefore conceal the production controller violation. [Test build](../test/CMakeLists.txt#L621-L634) compiles DRBG/SHA2 locally with that stub, not the real controller. [Provider RBG3 test](../test/seeding/test_seeding.c#L176-L187) requests only 32 bytes. Add real-controller 33/64/8192-byte cases and contract-faithful failure stubs with memory checking.
 
-4. **ARDent security-strength and result/error definitions**
-   - Confirm the strength constants, request limits, and error-code meanings used by DRBG and provider wrappers.
-   - Relevant crypto code: `source/crypto/drbg.h` and `source/crypto/drbg.c`.
+### X2. High — Source-policy/length defects propagate into entropy accounting
 
-## Source: `source/debug`
+The new seeding report was treated as evidence, not assumed correct. Current [controller construction/counting](../source/seeding/seed_control.c#L540-L601), [require-all checks](../source/seeding/seed_control.c#L357-L362), [gather qualification](../source/seeding/seed_control.c#L400-L420), [built-in Jitter product](../source/seeding/seed_stub_jitter.c#L117-L126), and [external callback success handling](../source/seeding/seed_stub_extern.c#L284-L301) confirm these integration findings:
 
-1. **OpenSSL mutex/thread API**
-   - Validate `ossl_crypto_mutex_*` and `ossl_crypto_thread_*` behavior and lifecycle.
-   - Relevant debug code: `source/debug/debug_core.c`.
+- Failed activated validated-source constructors disappear from require-all accounting: [Seeding finding 2](Static_Report_for_Seeding.md#2-high--require-all-ignores-activated-sources-that-fail-construction).
+- Reused failed-hardware slots can mark a later non-hardware source as hardware: [Seeding finding 3](Static_Report_for_Seeding.md#3-high--reused-source-slot-can-inherit-a-failed-sources-hardware-status).
+- Built-in 32-bit block products are evaluated before widening, while the [external wrapper](../source/seeding/seed_stub_extern.c#L135-L152) checks/widens: [Seeding finding 4](Static_Report_for_Seeding.md#4-high--built-in-block-multiplication-wraps-before-assignment-to-size_t).
+- Successful external short reads are overwritten with the requested raw length: [Seeding finding 5](Static_Report_for_Seeding.md#5-high--external-successful-short-reads-are-promoted-to-full-length-entropy). The [direct fixture](../test/seed_source/test_seed_source.c#L223-L254) expects 8 actual bytes while the [provider fixture](../test/seeding/test_seeding.c#L613-L620) expects generation success. This is test acceptance of incomplete source material, not evidence of a full entropy contribution.
 
-2. **OpenSSL configuration, BIO, and error APIs**
-   - Validate `NCONF_*`, `BIO_*`, and `ERR_*` interactions and lifecycle.
-   - Relevant debug code: `source/debug/debug_core.c`.
+Require-all validated-source policy is distinct from optional additional input. Validation/hardware tags are metadata supplied by configuration/source selection, not an entropy measurement by the controller. Follow the seeding report for sizing, fatal-latch, parsing, platform and conditional callback findings; this report does not claim every seeding finding was independently runtime-validated.
 
-3. **Provider parameter API**
-   - Validate `ardent_get_core_params()` and provider parameter constants.
-   - Relevant debug code: `source/debug/debug_core.c`.
+### X3. High, example failure path — External example frees caller-owned gather output
 
-4. **External profile structure**
-   - Validate `SEED_STUB_INFO` layout and synchronization contract.
-   - Relevant debug code: `source/debug/ardent_profile.c`.
+The [external entropy example failure path](../example/external_entropy/external_entropy.c#L230-L234) calls `ardent_cleanse(out, *out_len)`. Under the [allocator contract](../source/ardent_internal.c#L47-L52), that frees memory supplied by the caller. The [controller passes slices of its aggregate allocation](../source/seeding/seed_control.c#L390-L410); the callback can therefore free a base allocation still owned by the controller or attempt to free an interior pointer. Later wrapper/controller cleanup can access/free it again.
 
-5. **External debug callers**
-   - Callers may invoke trace/profile APIs concurrently or during shutdown/reconfiguration.
-   - Relevant declarations: `source/debug/debug_core.h`.
+This is a confirmed callback ownership defect in the supplied example, conditional on using that plugin and reaching its failure branch, not a defect in the built-in Jitter exact-read cleanup. Callback failure must clear output without deallocating it; external `free_fn` owns only its instance/resources. Source and example remain unchanged in this documentation task.
 
-6. **Debug build/configuration dependencies**
-   - Debug feature macros, `ARDent_LIB_CFLAGS`, `ARDent_LIB_LDFLAGS`, and OpenSSL compile settings.
-   - Relevant build code: `source/debug/CMakeLists.txt`.
+### X4. High/Medium — Runtime debug control crosses global writer/provider lifetimes
 
-## Source: `source/logging`
+[Provider startup](../source/ardent_provider.c#L403-L406) initializes process-global debug state; [teardown](../source/ardent_provider.c#L374-L378) finalizes it for each provider context. [Runtime apply](../source/debug/debug_core.c#L455-L466) releases sinks while [ordinary trace writes](../source/debug/ardent_trace.c#L137-L173) and source profiling do not acquire its reload lock. Current IPC therefore makes reload/write races a reachable integration concern, not merely a hypothetical external debug API misuse.
 
-1. **OpenSSL mutex/thread API**
-   - Lifecycle reference: `ardent_logging_new()` eagerly creates a per-context
-     mutex; writes/descriptions and sink release use it. Registration is private
-     to unpublished construction, and users must stop before context free.
-   - Any future validation of mutex/nested-use behavior remains deferred.
-   - Relevant logging code: `source/logging/ardent_logging.c`.
+Multiple live provider/library contexts have independent loggers/services but share debug flags/listener/sinks. Initializing or unloading one can reset/stop diagnostics for another. [Debug listener startup](../source/ardent_provider.c#L506-L507) does not propagate listener-start failure to provider success, and [configuration loading](../source/debug/debug_core.c#L477-L479) resets the global endpoint before considering another provider's listener. This is a global ownership mismatch; independent logger allocation does not resolve it.
 
-2. **OpenSSL provider parameter lookup**
-   - Configuration reference: activation, levels, and external sink settings are
-     immutable constructor-time core configuration-file values loaded through
-     `ardent_get_core_params()`, with no logging environment overrides.
-   - Relevant logging code: `source/logging/ardent_logging.c` and sink parameter loaders.
+The active-client shutdown hang, unprotected SIGPIPE replies and misleading activation acknowledgement are detailed in the [debug report](Static_Report_for_Debug.md#confirmed-static-defects). Needed tests must overlap provider contexts, reload, generation/logging and teardown; sequential load/unload tests are insufficient.
 
-3. **External shared-library ABI**
-   - ABI reference: `SINK_FUNCTIONS` now has instance-returning `new_fn`,
-     `free_fn`, and context-taking metadata/write callbacks. External logger
-     binaries must be updated and rebuilt; external entropy ABI is unchanged.
-     The wrapper frees the external instance before unloading its library.
-   - Relevant logging code: `source/logging/sink_extern.c`.
+## Crypto Dispatch, Jitter Layout and Internal Contracts
 
-4. **Syslog/system facilities**
-   - Validate platform-specific `syslog()` behavior and logging-level mapping.
-   - Relevant logging code: `source/logging/sink_syslog.c`.
+### X5. High if exposed with FIPS_ACVP — Digest callback signatures and output bounds
 
-5. **Trace/logging interaction**
-   - Trace calls occur from logging paths while a logging mutex may be held; validate recursion and nested-lifecycle behavior.
-   - Relevant logging code: `source/logging/ardent_logging.c` and sink implementations.
+[SHA2 dispatch](../source/crypto/sha2.c#L302-L312) casts `sha2_ctx_new(void)` and [three-argument `sha2_final`](../source/crypto/sha2.c#L217-L254) into OpenSSL NEWCTX/FINAL slots. [SHA3 dispatch](../source/crypto/sha3_jent_wrapper.c#L152-L160) does the same with [its allocator/finalizer](../source/crypto/sha3_jent_wrapper.c#L34-L74). OpenSSL's declared NEWCTX takes `void *provctx`; FINAL takes `(ctx, out, outl, outsz)`. The selected OpenSSL dependency header was inspected directly for these signatures. Dispatch casts do not make incompatible C function types compatible.
 
-6. **ARDent allocator contracts**
-   - Validate ownership and failure behavior for `ardent_zalloc()`, `ardent_free()`, and `ardent_cleanse()`.
-   - Relevant logging code: binary sink formatting and external/provider lifecycle paths.
+The direct finalizers have no capacity argument and always emit 32 digest bytes when given output; they cannot enforce the provider FINAL `outsz` contract. Register correctly typed wrappers that ignore provider context deliberately, validate capacity and then call the internal API. Normal internal DRBG/integrity calls use appropriately sized local buffers; the signature/bounds defect is at the ACVP digest dispatch boundary, not proof of ordinary DRBG output overflow.
 
-7. **Provider initialization/finalization lifecycle**
-    - Ownership reference: the provider creates an early shell and calls
-       `ardent_logging_new()` immediately after core functions load, before BIO/
-       library-context setup and self-tests. It calls `ardent_logging_free()` after
-       dependent users stop and the final provider teardown message is emitted.
-    - Sink-startup reference: all requested sinks are attempted before a final
-       failure if any were requested and none started. No requested sinks is valid;
-       partial sink success is accepted. The ASLR dummy/pointer-preaccess workaround
-       remains explicitly retained and was not removed or tested.
-    - Any future provider lifecycle/unload validation remains deferred.
-   - Relevant logging code: `source/logging/ardent_logging.c` and provider lifecycle callers.
+[HMAC NEWCTX](../source/crypto/hmac.c#L61-L77) has the same missing-provider-context signature in [its dispatch](../source/crypto/hmac.c#L225-L232). Its [FINAL](../source/crypto/hmac.c#L174-L199) already has four arguments, checks capacity, and writes actual length; do not incorrectly group its finalizer with the digest-final arity defect.
 
-## Collation Notes
+### X6. Medium, ACVP/API surface — HMAC metadata and error handling are incomplete
 
-- Subsystem-specific findings remain in their respective reports.
-- Cross-subsystem candidates are maintained centrally in this file.
-- When future prompts resolve or add interaction findings, update this file rather than reintroducing them into subsystem reports.
-- Do not begin interaction analysis until explicitly requested to do so.
+[HMAC dispatch](../source/crypto/hmac.c#L225-L232) advertises only NEWCTX/FREECTX/INIT/UPDATE/FINAL: no size/block-size get-params or context get-params, no set-params, and no duplicate callback. It is SHA2-256-specific; [init](../source/crypto/hmac.c#L101-L114) accepts only the exact `SHA2-256` name when specified, rejects empty keys, and does not implement retained-key reinit via NULL key. These are limited API contracts/gaps, not a claim that fetch always fails.
+
+[Long-key processing](../source/crypto/hmac.c#L122-L129) narrows `size_t key_size` into SHA2 oneshot's unsigned-int length and ignores its result. [Init/update](../source/crypto/hmac.c#L149-L170) also discard hash return values; `hmac_update(ctx, NULL, nonzero)` can report success while SHA2 rejects the input. Huge keys or invalid-pointer/API usage are conditional manifestations; current fixed-size integrity callers do not establish those paths. HMAC metadata, digest aliases, empty keys, context copy/reinit and error propagation need explicit intended support and tests.
+
+### Jitter SHA3 allocation concern — Resolved at the inspected source-contract level
+
+[SHA3 type](../source/crypto/sha3.h#L25-L33) aliases Jitter's actual `struct jent_sha_ctx`; it is not an independent hand-sized ARDent structure. [Allocation/free](../source/crypto/sha3_jent_wrapper.c#L34-L45) are paired `jent_sha3_alloc()`/`jent_sha3_dealloc()`, and [oneshot](../source/crypto/sha3_jent_wrapper.c#L78-L94) initializes its pointer to NULL, checks allocation and deallocates after finalization. No `sha3_ctx_dup()` or DUPCTX registration remains. The historical unsafe shallow-copy concern is not current source.
+
+The configured sibling Jitterentropy checkout was also inspected: allocator/deallocator use the same `JENT_SHA_MAX_CTX_SIZE`, allocation leaves the output pointer unchanged on failure, and `jent_zfree()` selects the corresponding backend wipe/free. [CMake dependency configuration](../CMakeLists.txt#L160-L205) selects headers/archive but does not prove the supplied archive was built from those exact headers/flags. That binary-match question remains untested. No external dependency files were edited; external files are not represented as workspace citation links.
+
+[Built-in Jitter acquisition](../source/seeding/seed_stub_jitter.c#L236-L296) creates/frees a fresh collector per attempt, requires an exact read, and distinguishes permanent failures; its health checking is the Jitter library's contract. The SHA3 facade is not itself a generic entropy-health test. [SHA3 duplicate-context test](../test/crypto/test_crypto.c#L292-L343) currently expects `EVP_MD_CTX_copy()` success despite absent DUPCTX, so ACVP-enabled expectations need reconciliation rather than reintroducing an unverified shallow copy.
+
+### SHA2/Hash-DRBG internal behavior
+
+[SHA2 duplication](../source/crypto/sha2.c#L149-L159) copies a pointer-free context; the Jitter duplication issue does not transfer to it. [SHA2 update](../source/crypto/sha2.c#L187-L213) rejects NULL even for zero bytes, and computes `size + chunk_size` without a checked bound: extreme direct size inputs require separate checks. [Metadata getters](../source/crypto/sha2.c#L277-L293) and [SHA3 getters](../source/crypto/sha3_jent_wrapper.c#L116-L143) report parameter errors on the OpenSSL error queue without contextless logging.
+
+[DRBG context](../source/crypto/drbg.c#L40-L56) owns SHA2 state and borrows the controller/logger; it has no internal mutex. [Service locking](../source/ardent_seeding.c#L337-L355) serializes normal generation. Direct concurrent DRBG calls require caller serialization. [RBG2 generation policy](../source/crypto/drbg.c#L755-L786) tolerates only insufficient-entropy reseed failure within its byte allowance and uses borrowed static additional input when needed. [RBG3](../source/crypto/drbg.c#L730-L744) gathers fresh entropy per at-most-32-byte block. These policies do not excuse X1's freed-pointer reuse.
+
+## Provider, Logging, RAND and Thread Ownership
+
+- **Sound normal ordering:** [Seeding/debug before logger teardown](../source/ardent_provider.c#L351-L378) preserves borrowed logging users under normal completion. Per-provider logger and per-service seeding state replace historical singletons. Logger free still requires stopped users; arbitrary concurrent free/use and plugin-owned threads are not made safe by its mutex.
+- **Resource-order precondition:** The final provider message and external sink free occur after provider BIO/self-test/library-context resources are freed. External sink teardown must not retain and use those provider resources. The [example logger](../example/external_logging/external_logging.c) owns only its own level/state; it does not demonstrate that every possible plugin obeys this contract.
+- **Core callback/global state:** [Core callback pointers](../source/ardent_provider.c#L93-L103) and [dispatch-loading checks](../source/ardent_provider.c#L420-L443), plus [error-library registration](../source/ardent_error.c#L104-L131), remain process-global. Concurrent provider initialization is not internally once-serialized; mismatched callbacks return immediately after debug init, outside the normal teardown route. Early [failure paths](../source/ardent_provider.c#L411-L418) can likewise return without a provider-owned debug cleanup. Multi-context tests must cover global init/failure/teardown, not infer complete isolation from logger contexts.
+- **RAND ownership:** [RAND contexts](../source/ardent_seeding.c#L230-L251) borrow one service. [Uninstantiate](../source/ardent_seeding.c#L276-L291) clears the handle flag, not the service DRBG; [verify-zeroization](../source/ardent_seeding.c#L418-L438) checks that shared DRBG. Retention until provider teardown is intentional current behavior, not a clear-seed memory leak. [Get-seed/clear-seed](../source/ardent_seeding.c#L371-L415) transfer/free allocated output correctly under the actual allocator contract; get-seed allocates before rejecting an over-limit request downstream, as recorded in [Seeding finding 14](Static_Report_for_Seeding.md#14-medium--large-rejected-seed-requests-can-allocate-before-the-adapters-request-limit-check).
+- **RAND return convention:** [Generate](../source/ardent_seeding.c#L337-L362) returns a bounded byte count as nonzero success. It is not asserted as a confirmed EVP dispatch failure merely because it is not canonical 1. [Reseed](../source/ardent_seeding.c#L295-L322) deliberately returns failure; reseeding is performed internally.
+- **Thread consumption:** Join waits for FINISHED or JOINED (an intentional any-bit test), not both. Join failure after FINISHED does not prove an active worker; ignored join/clean results lose resource ownership. [Thread report](Static_Report_for_Thread.md#historical-mask-finding--reclassified-not-a-blanket-defect) records actual joinable callers and legacy/platform issues.
+- **Async/ring:** [Async fallback](../source/seeding/seed_control.c#L503-L508) keeps the placeholder producer and lost-stop-wakeup worker dormant in configured provider use. [Ring](../source/seeding/ringbuffer.c#L196-L249) supports full capacity using count, but requires external locking, not lock-free SPSC assumptions. Full analysis is in [Seeding findings 9–11](Static_Report_for_Seeding.md#conditional-risks-and-dormant-path-findings).
+- **Wiping:** [`ardent_zeroize()`](../source/ardent_internal.c#L39-L52) uses ordinary `memset()`. Clearing intent is confirmed; optimizer-resistant zeroization is not established by static C source or test names. No machine-code claim is made.
+
+## Visibility, Direct Consumers and ACVP Exposure
+
+[Visibility macros](../include/ardent/ardent.h#L79-L81) are explicit GCC-style attributes. [Provider objects](../source/CMakeLists.txt#L27-L32) are object-library contributions; [Linux `--exclude-libs,ALL`](../source/CMakeLists.txt#L45-L50) excludes bundled static-archive symbols (notably Jitter), not all object-library helpers. No global default-hidden policy or export allowlist is established by these source files; externally supplied compile/link flags can change the final artifact.
+
+- Debug lifecycle/utilities, profile functions/flags, seed trace/sink/thread globals, [trace-sub functions](../source/debug/ardent_trace.c#L186-L200), DRBG entry points and ring functions now have local hidden annotations. Primary [trace/trace-format functions](../source/debug/ardent_trace.c#L176-L205) and [logging writes](../source/logging/ardent_logging.c#L407-L445) lack local hidden annotations. Many thread functions are hidden, but modern Windows signal/free/barrier still lack them; do not claim a verified universal export closure.
+- **Confirmed source-level ACVP export mismatch:** [ACVP header](../source/crypto/drbg_acvp.h#L17-L21) says low-level `_ex` routines are exported when `FIPS_ACVP` is defined, but [instantiate definition](../source/crypto/drbg.c#L197-L204), [reseed definition](../source/crypto/drbg.c#L347-L352), and [generate definition](../source/crypto/drbg.c#L559-L563) are unconditionally hidden, as are lifecycle entry points. [FIPS_ACVP CMake](../CMakeLists.txt#L262-L266) adds a macro, not an export override. Direct shared-library ACVP harness imports will not be provided by those hidden ELF definitions. Tests compiling source locally do not validate that harness ABI.
+- **FIPS_ACVP still changes dispatch exposure:** [Provider query](../source/ardent_provider.c#L298-L316) exposes DIGEST/MAC only under that macro; RAND remains exposed normally. Hidden tables/functions remain callable through dispatch pointers supplied by the provider. Hiding symbols therefore does not prevent ACVP from reaching X5/X6, nor does it remove digest/MAC implementations used internally for self-tests/integrity.
+- **Public helpers restored:** [Reason lookup](../source/ardent_error.c#L134-L140) and [level parser](../source/logging/ardent_logging.c#L119-L143) are default-visible. [Utility direct reason lookup](../app/ardent_utility.c#L502-L509) and [external logger imports](../example/external_logging/external_logging.c#L67-L72) depend on those exports. [Utility CMake](../app/CMakeLists.txt#L24-L36) compiles hidden crypto/allocator/integrity helpers into the executable itself, so those calls do not require provider crypto exports.
+- **External entropy example mismatch:** [Direct hidden trace-flag import](../example/external_entropy/external_entropy.c#L64-L79) remains in an example [linked against the provider](../example/CMakeLists.txt#L22-L38). The unchanged callback ABI does not make that hidden ELF symbol available: linking/loading this consumer can fail depending on linker policy and unresolved-symbol handling. It uses NULL logger calls, correctly making those calls no-ops, but this does not remove trace/global imports. No fresh link failure is claimed.
+- **Debug application:** [Debug app linkage](../app/CMakeLists.txt#L45-L53) uses OpenSSL only and [its implementation](../app/ardent_debug.c) communicates through IPC; including debug protocol declarations does not make it a direct importer of hidden provider debug-control entry points.
+- **External-disabled contract:** [Top-level option](../CMakeLists.txt#L135-L140) selects disabled wrappers; external requests fail individually while another logging sink can still start. Archive exclusion is Linux-specific; Windows/Darwin/non-x86 source/build limitations remain platform validation gaps, not inferred working builds.
+
+## Test Evidence and Remaining Validation
+
+Sources/registrations were inspected, not executed:
+
+- [Provider lifecycle cases](../test/CMakeLists.txt#L300-L323) include secondary/independent contexts and repeated load/unload, but do not establish overlapping global debug/core/error lifecycle safety. [Generation helper](../test/provider/test_provider.c#L134-L190) requests 32 bytes.
+- [Crypto tests](../test/crypto/test_crypto.c#L202-L343) exercise empty/split/duplicate contexts; [empty digest](../test/crypto/test_crypto.c#L229-L238) checks length, not a known empty-message digest. [HMAC operation](../test/crypto/test_crypto.c#L395-L460) uses an ample output buffer; add raw dispatch small-capacity tests and metadata/error/reinit cases. ACVP-dependent fetch tests skip on unavailable algorithms, so default-mode skips are not ACVP passes.
+- [DRBG stub](../test/drbg/test_drbg.c#L48-L82) differs from real controller ownership preconditions; its maximum-request/deterministic tests do not validate real-controller multi-block behavior.
+- [Logging tests](../test/logging/test_logging.c#L223-L274) include fixture-only binary formatting and self-printed liveness messages. [Thread tests](../test/thread/test_thread.c#L29-L147) use raw pthreads, not native join/clean; neither validates the corresponding integration contracts.
+- [Runtime config/BIO tests](../test/runtime/test_runtime.c#L27-L90) do not cover the provider-specific BIO bridge or debug IPC. No dedicated debug reload/authentication/partial-client suite is registered in the inspected [test CMake](../test/CMakeLists.txt).
+- The immutable coverage matrix was not used or modified. The new [seeding report](Static_Report_for_Seeding.md) was read and left unchanged; links here centralize its detailed source-local findings instead of duplicating them.
+
+**Resume priorities:** Fix X1 and source-policy/actual-length propagation; preserve example output ownership; establish debug lifecycle/cancellation and no-SIGPIPE replies; reconcile typed ACVP dispatch wrappers and direct harness exports; test real controller versus mechanism stubs, concurrent provider contexts and join/clean failure ownership. Keep ASLR dummy/preaccess startup invariants from the [logging report](Static_Report_for_Logging.md#essential-startup-workaround--preserved); no root-cause guess or removal is authorized by this report.

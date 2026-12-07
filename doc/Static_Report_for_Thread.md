@@ -1,150 +1,78 @@
-# Static Analysis Report — `source/thread`
+# Static Analysis Report — Thread
 
-**Status:** Deferred; no subsystem fixes are in progress.
-**Scope:** Only `/home/dev/code/KeyPair/ardent/source/thread` and its OpenSSL-internal thread header use in context.
-**Build/lint result:** VS Code diagnostic scan found no errors in `source/thread`.
+**Review date:** 2026-12-04.
+**Status:** Current-code and actual-caller review complete; no copied source modified.
+**Scope:** Common native thread wrapper, POSIX/Windows/legacy/no-thread backends, bundled thread/time headers, debug listeners, seed worker/ring ownership, build selection and thread tests.
+**Verification:** Static inspection only; no configure, build or test execution. Earlier diagnostic results apply only to their earlier snapshots.
 
-## Copied-OpenSSL Constraint
+## Copied OpenSSL Provenance and Interpretation
 
-This directory contains code copied or directly adapted from OpenSSL. The OpenSSL copyright and Apache license header is preserved in the implementation files. Changes should therefore be highly justified and tested across every supported platform/configuration. Local findings below distinguish possible implementation concerns from likely-upstream compatibility constraints.
+[Common implementation](../source/thread/arch.c#L1-L12), [POSIX](../source/thread/arch/thread_posix.c#L1-L13), [Windows](../source/thread/arch/thread_win.c#L1-L14) and [no-thread](../source/thread/arch/thread_none.c#L1-L14) retain OpenSSL copyright/Apache headers (2019–2023); the [bundled header](../include/openssl/internal/thread_arch.h#L1-L14) records 2019–2024. This establishes copied/adapted provenance, not byte-for-byte correspondence with a particular installed OpenSSL revision. Local visibility annotations and backend details must not be assumed identical to upstream. Any source change should preserve licensing and be justified by the local contract plus cross-platform regression evidence.
 
-## Deferred Findings
+## Historical Mask Finding — Reclassified, Not a Blanket Defect
 
-### 1. Medium — Thread-state masking in join/clean checks
+[`CRYPTO_THREAD_GET_STATE`](../include/openssl/internal/thread_arch.h#L63-L69) returns bitwise AND. A combined mask therefore means **any selected bit is present**, not all bits.
 
-**Locations:**
-- `source/thread/arch.c:56-57`
-- `source/thread/arch.c:112-123`
+- [Join wait](../source/thread/arch.c#L49-L104) intentionally waits for FINISHED **or** JOINED. FINISHED permits the first native join; JOINED permits repeated/concurrent join completion. Requiring both before performing the first native join would deadlock. The old report's implication that this join mask necessarily needs an all-bits comparison is withdrawn.
+- [Cleanup guard](../source/thread/arch.c#L108-L134) likewise permits FINISHED **or** JOINED. This can support cleaning a finished detached POSIX thread, but does not prove native resources of a joinable thread were reclaimed. For joinable local callers, successful join before clean and no remaining joiners/users are required lifecycle discipline. Cleanup releases the state mutex before destroying locks/handle and is not safe against concurrent join/clean/use.
+- Both [seed worker creation](../source/seeding/async_seed.c#L467-L481) and [Unix debug listener](../source/debug/debug_core.c#L764-L777), as well as [Windows listener](../source/debug/debug_core.c#L919-L933), pass `joinable = 1`. Their [seed destructor](../source/seeding/async_seed.c#L91-L108) and [debug stop paths](../source/debug/debug_core.c#L642-L664) attempt join then clean but ignore returns. Thus local joinable cleanup after native-join failure is a concrete resource-ownership weakness, not evidence that the combined join wait is wrong.
 
-**Evidence:**
-`CRYPTO_THREAD_GET_STATE()` performs a bitwise AND with the supplied mask. The join wait and cleanup checks use a mask containing both `CRYPTO_THREAD_FINISHED` and `CRYPTO_THREAD_JOINED` but do not ensure that both bits are set.
+## Confirmed Static Defects and Implementation Weaknesses
 
-**Risk:**
-Join or cleanup logic may proceed when only part of the intended state transition has occurred.
+### T1. ARDENT_ISSUE — Medium — Native join/clean failure is discarded by consumers
 
-**Resume direction:**
-- Confirm the intended OpenSSL state semantics before changing the macros or checks.
-- If local usage requires exact state completion, compare against the exact required bit mask rather than the existing combined test.
-- Add concurrency tests for join, repeated join, concurrent join, and clean ordering.
+[POSIX native join](../source/thread/arch/thread_posix.c#L65-L87) can fail; [Windows join](../source/thread/arch/thread_win.c#L59-L86) can fail before `CloseHandle()`. Consumers discard results and ownership. FINISHED-only cleanup can free the wrapper while leaving an unjoined pthread resource or an unclosed Windows handle; if clean refuses, the caller still loses the pointer.
 
-### 2. Medium — POSIX join treats a cancelled pthread return as failure
+The common join waits for completion first. A native-join failure by itself is **not proof of a still-running routine** and does not establish use-after-free of source/logger state. A blocked routine instead prevents teardown reaching cleanup. Preserve the pointer on failure and define resource retry/error policy; distinguish routine completion from OS-resource reclamation. Dormant worker stop/wakeup defects are linked from the [seeding report](Static_Report_for_Seeding.md#conditional-risks-and-dormant-path-findings).
 
-**Location:**
-- `source/thread/arch/thread_posix.c:63-81`
+### T2. OPENSSL_ISSUE — Medium, Windows legacy only — Generation counter is read uninitialized
 
-**Evidence:**
-After successful `pthread_join()`, a non-NULL `thread_retval` is treated as failure, including `PTHREAD_CANCELED`.
+[Legacy condition-variable allocation](../source/thread/arch/thread_win.c#L310-L342) uses `OPENSSL_malloc()` and initializes wait/wake/prewait/closed fields, but not `gen`. [First admission](../source/thread/arch/thread_win.c#L389-L396) reads it into `orig_gen`; [wake reopening](../source/thread/arch/thread_win.c#L456-L464) increments it. This is a confirmed uninitialized state defect in the legacy branch, not an observed modern-Windows failure.
 
-**Risk:**
-A joined-and-cleaned cancelled thread is reported as an unsuccessful join even though native join resources were reclaimed.
+**Direction:** Initialize the generation counter, compare with the matching upstream revision and test prewait/broadcast/timeout transitions before supporting the legacy branch. [Platform selection](../include/openssl/internal/thread_arch.h#L20-L35) enables this branch for the older Windows target range.
 
-**Resume direction:**
-- Confirm whether `CRYPTO_THREAD_RETVAL` semantics require cancelled threads to be failures.
-- Preserve OpenSSL behavior unless the project has a documented exception.
-- Test normal return, explicit cancellation, and thread routine failure behavior.
+### T3. OPENSSL_ISSUE — Low — POSIX try-lock misreports errors other than EBUSY
 
-### 3. Medium — POSIX timeout conversion lacks validation
+[Try-lock](../source/thread/arch/thread_posix.c#L114-L124) returns success for every pthread result except EBUSY. Ownership should only be reported on zero. For a valid default mutex, ordinary outcomes are zero/EBUSY; other errors depend on platform/mutex misuse, so a normal provider lock failure is not demonstrated. [The current test](../test/thread/test_thread.c#L29-L45) checks only busy behavior. No production source caller of try-lock was found in the reviewed debug/logging/seeding code.
 
-**Location:**
-- `source/thread/arch/thread_posix.c:180-204`
+### T4. OPENSSL_ISSUE — Low — POSIX spawn attributes are not fully checked
 
-**Evidence:**
-`ossl_time2seconds()` and `ossl_time2ticks()` are converted directly into `tv_sec` and `tv_nsec` fields of `struct timespec` without validating overflow or normalization.
+[Spawn](../source/thread/arch/thread_posix.c#L37-L62) ignores attribute initialization/set-detach/destroy results. A failed attribute initialization can leave invalid attributes passed to create; detached setup failure can change ownership expectations. Current consumers request joinable threads, so the detach failure branch is not their normal path. Check allocation/attribute failures without broad unjustified divergence from copied code.
 
-**Risk:**
-Extreme or malformed deadlines may produce invalid timeout values or an unintended immediate timeout.
+## Conditional API Preconditions and Resolved Misclassifications
 
-**Resume direction:**
-- Define valid ARDent deadline ranges.
-- Validate seconds, nanosecond remainder, and overflow before constructing `struct timespec`.
-- Recheck OpenSSL time conversion helpers rather than replacing upstream logic casually.
+### T5. OPENSSL_ISSUE — Medium — Abnormal routine exit bypasses completion publication
 
-### 4. Low — POSIX try-lock maps non-EBUSY errors to success
+[POSIX thunk](../source/thread/arch/thread_posix.c#L19-L34) publishes FINISHED only after the routine returns normally. Cancellation or calling [native exit](../source/thread/arch/thread_posix.c#L90-L94) inside the routine bypasses publication, so common join can wait forever. Windows [thunk](../source/thread/arch/thread_win.c#L17-L34) and [explicit exit](../source/thread/arch/thread_win.c#L89-L94) have the same contract issue.
 
-**Location:**
-- `source/thread/arch/thread_posix.c:111-120`
+The POSIX native join regards non-NULL pthread return as failure (including the actual POSIX `PTHREAD_CANCELED` result), but common join may never reach it for cancellation before FINISHED. This is not a demonstrated cancellation path in current seed/debug callers: their routines normally return and no reviewed production caller invokes native exit/cancellation. Specify normal-return-only routines or add completion cleanup handlers and cancellation tests.
 
-**Evidence:**
-The POSIX implementation returns failure only for `pthread_mutex_trylock() == EBUSY`; other errors are returned as successful.
+### T6. OPENSSL_ISSUE — Low/Medium — Timeout bounds and clock domain, not malformed nanoseconds
 
-**Risk:**
-Mutex misuse or invalid state may be treated as successful ownership.
+[POSIX conversion](../source/thread/arch/thread_posix.c#L190-L211) explicitly computes a modulo-second nanosecond remainder; the historical claim that it lacks normalization is incorrect. Extreme seconds can still narrow to platform `time_t`. Default pthread condition variables use the realtime clock, so callers must supply matching absolute deadlines. The [bundled time units/helpers](../include/openssl/internal/time.h#L30-L73) describe nanosecond ticks; a declaration of `ossl_time_now()` does not independently establish the linked implementation's clock domain.
 
-**Resume direction:**
-- Determine whether POSIX implementations can return errors other than `EBUSY` for valid mutex objects.
-- If local callers require stronger diagnostics, add error reporting rather than silently changing the API.
-- Ensure any change preserves `ossl_crypto_mutex_try_lock()` caller expectations.
+[Windows timeout conversion](../source/thread/arch/thread_win.c#L153-L181) computes a relative delta and caps at `INFINITE - 1`; [modern waits](../source/thread/arch/thread_win.c#L573-L584) use at least 1 ms for already-expired deadlines. No reviewed production debug/seed caller uses timed waits, so overflow/domain concerns are direct-API/platform boundary risks, not active seed timeout failures. Wait wrappers discard OS errors; callers must recheck predicates after every wake/timeout.
 
-### 5. Low — Mutex and condition-variable setup return values are incomplete
+### T7. OPENSSL_ISSUE — Low — `is_self()` needs a valid live handle
 
-**Location:**
-- `source/thread/arch/thread_posix.c:35-59`
+[POSIX](../source/thread/arch/thread_posix.c#L97-L100) dereferences `thread->handle`; [Windows](../source/thread/arch/thread_win.c#L97-L100) dereferences `thread` and uses the asynchronously published `thread_id`. NULL/cleaned/concurrently starting handles are outside a safe contract unless separately synchronized. The old suggestion that Windows accepts a missing thread without dereferencing it is withdrawn. No production use was found in the reviewed consumers.
 
-**Evidence:**
-`pthread_attr_init()` and `pthread_attr_setdetachstate()` return values are ignored. `pthread_attr_destroy()` is not checked.
+### T8. OPENSSL_ISSUE — Source/build contract — No-thread is rejected, not silently usable
 
-**Risk:**
-Attribute setup could fail while thread creation proceeds with an invalid or default attribute state.
+The [no-thread backend](../source/thread/arch/thread_none.c#L14-L98) returns NULL from mutex/condition construction, zero from spawning/try-lock, and otherwise no-ops. [Seeding compilation](../source/ardent_seeding.c#L30-L32) explicitly rejects no-thread OpenSSL. This is an intentional unsupported configuration, not a successful provider initialization lacking synchronization. [Backend source selection](../source/thread/CMakeLists.txt#L21-L34) includes all backend translation units and relies on preprocessor selection.
 
-**Resume direction:**
-- Confirm whether callers require detached/joinable attribute guarantees in every supported POSIX environment.
-- Validate each pthread attribute API return if the local implementation requires stricter failure handling.
-- Avoid broad upstream divergence unless platform regression evidence exists.
+## Synchronization and Visibility Integration
 
-### 6. Low — `is_self()` does not validate its handle
+Default POSIX mutexes are non-recursive; [Windows critical sections](../source/thread/arch/thread_win.c#L103-L150) differ. Same-logger external callback recursion is therefore not portable; see the [logging report](Static_Report_for_Logging.md#conditional-risks-and-api-preconditions).
 
-**Locations:**
-- `source/thread/arch/thread_posix.c:93-96`
-- `source/thread/arch/thread_win.c:92-95`
+The [ring implementation](../source/seeding/ringbuffer.c#L30-L62) has count-based full/empty distinction and no internal locks/atomics; it is not a lock-free SPSC queue. [Enqueue/dequeue](../source/seeding/ringbuffer.c#L196-L249), flush and lifetime require the same external serialization. Service locking protects ordinary synchronous provider gathers; configured async mode [falls back to sync](../source/seeding/seed_control.c#L503-L508). Worker predicate bugs should be fixed in consumers rather than inferred to be condition-variable backend bugs.
 
-**Evidence:**
-POSIX `is_self()` may dereference a missing native handle. Windows `is_self()` may classify a missing thread as not current rather than returning an invalid-state result.
+Common/POSIX and many Windows/no-thread helpers are explicitly hidden. Do not describe this as universal Windows hiding: [modern Windows signal/free/barrier](../source/thread/arch/thread_win.c#L596-L617) still lack local hidden annotations. [Linux archive exclusion](../source/CMakeLists.txt#L45-L50) applies to static-archive symbols, not all unannotated object-library functions. Dynamic export verification was not executed; see the [cross-subsystem report](Static_Report_for_Cross_Subsystem.md#visibility-direct-consumers-and-acvp-exposure).
 
-**Risk:**
-An invalid or cleaned-up thread handle can cause an undefined dereference or a misleading result.
+## Tests and Required Validation
 
-**Resume direction:**
-- Define whether `is_self(NULL)` is invalid, false, or an error.
-- Add defensive checks consistently across POSIX and Windows implementations.
-- Do not alter public state semantics unless all callers are confirmed.
+[Thread tests](../test/thread/test_thread.c#L29-L147) exercise basic mutex locking/busy try-lock, shared counters, and producer/consumer counters. They start/join **raw pthreads**, not the native wrapper, and do not exercise native state transitions, result propagation, repeated/concurrent joins, detached cleanup, cancellation, condition waits/signals/broadcasts or timeout conversions. [CMake](../test/CMakeLists.txt#L516-L540) compiles common plus POSIX sources and links pthread, not a Windows backend test.
 
-### 7. Low — `OPENSSL_THREADS_NONE` APIs are silent no-ops
+**Confirmed test-harness lifetime gap:** [Shared-counter failure cleanup](../test/thread/test_thread.c#L57-L76) and [producer/consumer failure cleanup](../test/thread/test_thread.c#L128-L146) can free the mutex and leave stack state while already created threads remain active after a later create/join failure. This is test error-path behavior, not proof the production wrapper does so.
 
-**Location:**
-- `source/thread/arch/thread_none.c:14-75`
-
-**Evidence:**
-The no-thread implementation reports no thread can be spawned and uses no-op mutex/condition-variable operations.
-
-**Risk:**
-Code that expects threads or real synchronization can appear to initialize while no thread support exists.
-
-**Resume direction:**
-- Retain this implementation unless the project adds formal no-thread support.
-- Ensure provider startup rejects `OPENSSL_THREADS_NONE`, consistent with current seeding requirements.
-- Validate every subsystem before allowing no-thread builds.
-
-## Cross-Subsystem Interaction Candidates
-
-1. **Seeding worker lifecycle**
-   - `source/seeding/async_seed.c` uses native start, join, and clean operations.
-
-2. **Debug listener lifecycle**
-   - `source/debug/debug_core.c` uses native start, join, and clean operations.
-
-3. **Joinable versus detached thread assumptions**
-   - Confirm callers only join threads that are created joinable.
-
-4. **Provider/thread configuration macros**
-   - Validate POSIX, Windows, Windows legacy, no-thread, and OpenSSL configuration selections.
-
-5. **Timeout and condition-variable lifetime**
-   - Validate timeout values and shutdown ordering across seeding/debug consumers.
-
-## Resume Checklist
-
-1. Re-read `source/thread/` before editing; treat it as copied OpenSSL code.
-2. Confirm each proposed change against the matching OpenSSL implementation and project call patterns.
-3. Re-run build diagnostics for POSIX and Windows configurations where possible.
-4. Add or run concurrency tests for join, clean, mutex, try-lock, signal, broadcast, and timeout behavior.
-5. Do not modify copied code unless an actual local defect is confirmed and explicitly assigned.
+Priorities: consumer ownership on join/clean failure; legacy generation initialization; native wrapper tests including concurrent joiners with a designated single cleanup owner; immediate listener/worker stop; OS-error/attribute injection; POSIX versus modern/legacy Windows timeout and recursion contracts. No thread or platform tests were run.

@@ -1,6 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <float.h>
+#include <math.h>
 
 #include "openssl/crypto.h"
 #include "openssl/evp.h"
@@ -10,7 +13,17 @@
 #include "ardent/ardent_names_optest.h"
 #include "ardent/ardent_cpuinfo.h"
 #include "seeding/ringbuffer.h"
+#include "seeding/seed_sources.h"
 #include "test_support.h"
+
+/* Sizing-only tests do not link source implementations. Supply inert tables
+ * for the header's unused source catalog; no source callbacks are exercised.
+ */
+const STUB_FUNCTIONS stub_jitter = { 0 };
+const STUB_FUNCTIONS stub_rdseed = { 0 };
+const STUB_FUNCTIONS stub_rdrand = { 0 };
+const STUB_FUNCTIONS stub_osrand = { 0 };
+const STUB_FUNCTIONS stub_extern = { 0 };
 
 #define TEST_RBG2 "rbg2-seed-generate"
 #define TEST_RBG3 "rbg3-seed-generate"
@@ -318,15 +331,168 @@ fail:
     return 0;
 }
 
+static int test_ring_config(const char *value, ARDENT_RESULT expected_reason)
+{
+    char path[] = "ardent-ring-config-XXXXXX";
+    FILE *file;
+    OSSL_LIB_CTX *libctx = NULL;
+    OSSL_PROVIDER *provider = NULL;
+    unsigned long error;
+    int fd, written, closed, configured, loaded = 0, found_reason = 0;
+    int ok = 0;
+
+    fd = mkstemp(path);
+    if (fd < 0)
+        return 0;
+    file = fdopen(fd, "w");
+    if (!file) {
+        close(fd);
+        unlink(path);
+        return 0;
+    }
+
+    /* Reuse the configured OSRAND fixture and override the ring size.
+     * Quoting preserves empty strings and trailing junk for the provider parser.
+     * The fixture is synchronous, so even large accepted sizes allocate no ring.
+     * Defer activation to OSSL_PROVIDER_load() so configuration loading does not
+     * discard the provider initialization error before we inspect its reason.
+     */
+    written = fprintf(file, ".include \"%s\"\n\n[ardent_sect]\n"
+                            "activate = 0\n\n[osrand_sect]\n"
+                            "1.ring-size = \"%s\"\n",
+                      test_options.seeding_osrand, value);
+    closed = fclose(file);
+    if (written < 0 || closed != 0)
+        goto end;
+
+    libctx = OSSL_LIB_CTX_new();
+    if (!libctx)
+        goto end;
+    if (!OSSL_PROVIDER_set_default_search_path(libctx,
+                                              test_options.module_directory))
+        goto end;
+    OSSL_LIB_CTX_set_conf_diagnostics(libctx, 1);
+    ERR_clear_error();
+    configured = OSSL_LIB_CTX_load_config(libctx, path);
+    if (configured)
+        provider = OSSL_PROVIDER_load(libctx, "ardent");
+    loaded = configured && provider != NULL;
+
+    /* Do not use the usual loader: it drains the error queue on failure.
+     * Require the precise provider reason, not just a generic load failure.
+     */
+    while ((error = ERR_get_error()) != 0) {
+        if (ERR_GET_LIB(error) >= ERR_LIB_USER
+            && ERR_GET_REASON(error) == (int)expected_reason)
+            found_reason = 1;
+    }
+    ok = expected_reason == ARDENT_R_SUCCESS ? loaded : !loaded && found_reason;
+    if (!ok)
+        fprintf(stderr, "Ring configuration '%s': loaded=%d, expected reason=%u, found=%d\n",
+                value, loaded, expected_reason, found_reason);
+
+end:
+    OSSL_PROVIDER_unload(provider);
+    OSSL_LIB_CTX_free(libctx);
+    unlink(path);
+    ERR_clear_error();
+    return ok;
+}
+
+static int test_gather_sizing(void)
+{
+    SEED_STUB_INFO info = { 0 };
+    static const struct {
+        uint32_t full_entropy;
+        double density;
+        uint32_t block_size;
+        size_t nbits;
+        uint32_t expected_bits;
+        size_t expected_bytes;
+    } cases[] = {
+        { 1, 0.0, 0, 0, 0, 0 },
+        { 1, 0.0, 0, 256, 256, 32 },
+        { 1, 0.0, 0, 257, 257, 33 },
+        { 1, 0.0, 512, 256, 512, 64 },
+        { 1, 0.0, 0, UINT32_MAX - 7, UINT32_MAX - 7, 536870911 },
+        { 1, 0.0, 0, UINT32_MAX, UINT32_MAX, 536870912 },
+        { 0, 1.0, 0, UINT32_MAX, UINT32_MAX, 536870912 },
+        { 0, 0.5, 0, 2147483647, 4294967294U, 536870912 },
+        { 0, 0.5, 0, 2147483648U, 0, 0 },
+        { 0, 0.75, 0, 1, 2, 1 },
+        { 0, 0.75, 0, 257, 343, 43 },
+        { 0, 0.75, 512, 257, 512, 64 },
+        { 0, 0.0, 512, 256, 0, 0 },
+        { 0, -0.5, 512, 256, 0, 0 },
+        { 0, 1.5, 512, 256, 0, 0 },
+        { 0, NAN, 512, 256, 0, 0 },
+        { 0, INFINITY, 512, 256, 0, 0 },
+        { 0, -INFINITY, 512, 256, 0, 0 },
+        { 0, DBL_MIN, 512, 256, 0, 0 },
+#if SIZE_MAX > UINT32_MAX
+        { 1, 0.0, 512, (size_t)UINT32_MAX + 1, 0, 0 },
+        { 0, 1.0, 512, (size_t)UINT32_MAX + 1, 0, 0 },
+#endif
+    };
+    size_t i;
+
+    if (seed_get_gather_sz(NULL, 256) != 0)
+        return 0;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        size_t bits, bytes;
+
+        info.full_entropy = cases[i].full_entropy;
+        info.entropy_per_bit = cases[i].density;
+        info.block_size = cases[i].block_size;
+        bits = seed_get_gather_sz(&info, cases[i].nbits);
+        bytes = bits / 8 + (bits % 8 != 0);
+        if (bits != cases[i].expected_bits || bytes != cases[i].expected_bytes) {
+            fprintf(stderr, "Gather sizing case %zu: got %zu bits/%zu bytes, expected %u/%zu\n",
+                    i, bits, bytes, cases[i].expected_bits, cases[i].expected_bytes);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int test_ring_invalid(void)
 {
     RING_CTX *ring = NULL;
+    static const struct {
+        const char *value;
+        ARDENT_RESULT reason;
+    } cases[] = {
+        { "", ARDENT_R_RING_INVALID_SIZE },
+        { "garbage", ARDENT_R_RING_INVALID_SIZE },
+        { "64junk", ARDENT_R_RING_INVALID_SIZE },
+        { "64.0", ARDENT_R_RING_INVALID_SIZE },
+        { "64 ", ARDENT_R_RING_INVALID_SIZE },
+        { "-64", ARDENT_R_RING_INVALID_SIZE },
+        { "0", ARDENT_R_RING_INVALID_SIZE },
+        { "2147483648", ARDENT_R_RING_INVALID_SIZE },
+        { "4294967295", ARDENT_R_RING_INVALID_SIZE },
+        { "4294967296", ARDENT_R_RING_INVALID_SIZE },
+        { "4294967360", ARDENT_R_RING_INVALID_SIZE },
+        { "18446744073709551616", ARDENT_R_RING_INVALID_SIZE },
+        { "63", ARDENT_R_RING_NOT_POWER_OF_TWO },
+        { "2147483647", ARDENT_R_RING_NOT_POWER_OF_TWO },
+        { "64", ARDENT_R_SUCCESS },
+        { "1073741824", ARDENT_R_SUCCESS }
+    };
+    size_t i;
 
-    if (ring_new(&ring, 63) == ARDENT_R_SUCCESS) {
+    /* Keep the existing registration and counts while checking sizing bounds. */
+    if (!test_gather_sizing())
+        return 0;
+    if (ring_new(&ring, 63) != ARDENT_R_RING_NOT_POWER_OF_TWO || ring != NULL) {
         ring_free(ring);
         return 0;
     }
-    return ring == NULL;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        if (!test_ring_config(cases[i].value, cases[i].reason))
+            return 0;
+    }
+    return 1;
 }
 
 static int test_rdseed_only(void)
@@ -583,9 +749,52 @@ static int test_mixed_external_osrand(void)
     return 1;
 }
 
+/* Override only the callback symbol in the existing synchronous fixture.
+ * A successful exact-capacity baseline distinguishes rejection from broken
+ * fixture/configuration setup; no registrations or configured files are added.
+ */
+static int test_fixture_symbol(const char *symbol, int expect_success)
+{
+    char path[] = "ardent-external-contract-XXXXXX";
+    unsigned char bytes[32];
+    FILE *file;
+    int fd, written, closed, generated;
+
+    fd = mkstemp(path);
+    if (fd < 0)
+        return 0;
+    file = fdopen(fd, "w");
+    if (!file) {
+        close(fd);
+        unlink(path);
+        return 0;
+    }
+    written = fprintf(file, ".include \"%s\"\n\n[extseed_sect]\n"
+                            "1.functions = %s\n",
+                      test_options.seeding_fixture_short_read, symbol);
+    closed = fclose(file);
+    if (written < 0 || closed != 0) {
+        unlink(path);
+        return 0;
+    }
+    memset(bytes, 0, sizeof(bytes));
+    generated = generate_from_config(path, symbol, bytes, sizeof(bytes));
+    unlink(path);
+    if (generated != expect_success) {
+        fprintf(stderr, "External fixture %s: generated=%d, expected=%d\n",
+                symbol, generated, expect_success);
+        return 0;
+    }
+    return 1;
+}
+
 static int test_fixture_fail_new(void)
 {
     unsigned char bytes[32];
+    if (!test_fixture_symbol("ardent_test_exact_capacity_source", 1)
+        || !test_fixture_symbol("ardent_test_null_name_source", 0)
+        || !test_fixture_symbol("ardent_test_empty_name_source", 0))
+        return 0;
     memset(bytes, 0, sizeof(bytes));
     return !generate_from_config(test_options.seeding_fixture_fail_new,
                                  "Fixture fail-new rejection",
@@ -613,10 +822,13 @@ static int test_fixture_fatal(void)
 static int test_fixture_short_read(void)
 {
     unsigned char bytes[32];
+    if (!test_fixture_symbol("ardent_test_exact_capacity_source", 1)
+        || !test_fixture_symbol("ardent_test_oversized_source", 0))
+        return 0;
     memset(bytes, 0, sizeof(bytes));
-    return generate_from_config(test_options.seeding_fixture_short_read,
-                                "Fixture short-read provider generation",
-                                bytes, sizeof(bytes));
+    return !generate_from_config(test_options.seeding_fixture_short_read,
+                                 "Fixture short-read provider rejection",
+                                 bytes, sizeof(bytes));
 }
 
 static int test_fixture_stuck(void)

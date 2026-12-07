@@ -380,6 +380,11 @@ static size_t ardent_rand_get_seed(void *seed_ctx, unsigned char **pout,
         return 0;
 
     buflen = (requested < min_len)?min_len:requested;
+    if (buflen > DRBG_MAX_BYTES_PER_REQUEST) {
+        LOG_ARDENT_ERROR(ctx->service->logging, MODULE_NAME, ARDENT_R_DRBG_REQUEST_TOO_LARGE);
+        RAISE_ERROR(ARDENT_R_DRBG_REQUEST_TOO_LARGE);
+        return 0;
+    }
 
     if (ardent_trace_seed_enabled) {
         ardent_trace_fmt(MODULE_NAME, "request (%lu<%lu<%lu=%lu) bytes", min_len, requested, max_len, buflen);
